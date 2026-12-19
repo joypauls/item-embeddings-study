@@ -70,11 +70,30 @@ To train the Gensim model on synthetic data and print nearest neighbors, run:
 uv run python examples/item2vec_gensim.py
 ```
 
+## Benchmark
+
+Compare the two implementations and simple baselines on item similarity, customer
+affinity, held-out retrieval, and training time:
+
+```sh
+uv run python benchmarks/run_item2vec.py --seeds 0 1 2
+```
+
+Results are written to `outputs/`. See [benchmarks/README.md](benchmarks/README.md)
+for what is measured, the assumptions, and the limitations.
+
+To plot the embeddings with PCA and print nearest neighbors side by side, run:
+
+```sh
+uv run python examples/explore_embeddings.py
+```
+
 ## Layout
 
 - `src/item_embeddings/`: the Python package
 - `tests/`: pytest tests
 - `examples/`: runnable example scripts
+- `benchmarks/`: benchmark scripts and their documentation
 
 Git ignores `data/`, `models/`, `checkpoints/`, `outputs/`, and `runs/` at the
 repository root, along with common data and model file formats. Keep datasets,

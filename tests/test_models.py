@@ -1,0 +1,38 @@
+"""Checks that every model follows the interface. Add new models to `MODELS`."""
+
+from dataclasses import replace
+
+import polars as pl
+import pytest
+from polars.testing import assert_frame_equal
+
+from item_embeddings.data import filter_rare_items
+from item_embeddings.models import EmbeddingModel
+from item_embeddings.models.item2vec import Item2Vec
+from item_embeddings.models.item2vec_gensim import GensimItem2Vec
+from item_embeddings.synthetic import SyntheticConfig, generate
+
+MODELS = [
+    Item2Vec(embedding_dim=8, epochs=1),
+    Item2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),
+    GensimItem2Vec(embedding_dim=8, epochs=1),
+]
+
+
+@pytest.fixture(scope="module")
+def events() -> pl.DataFrame:
+    """Events with string item IDs, since real IDs are often not integers."""
+    data = generate(SyntheticConfig(n_users=200, n_items=50, n_categories=5))
+    return filter_rare_items(data.events, 5).with_columns(
+        pl.format("item-{}", "item_id").alias("item_id")
+    )
+
+
+@pytest.mark.parametrize("model", MODELS, ids=lambda model: type(model).__name__)
+def test_model_follows_interface(model: EmbeddingModel, events: pl.DataFrame) -> None:
+    embeddings = model.fit(events)
+    assert embeddings.schema == {"item_id": pl.String, "embedding": pl.Array(pl.Float32, 8)}
+    assert embeddings["item_id"].to_list() == sorted(set(events["item_id"]))
+
+    assert_frame_equal(embeddings, model.fit(events), check_exact=True)
+    assert not embeddings.equals(replace(model, seed=model.seed + 1).fit(events))

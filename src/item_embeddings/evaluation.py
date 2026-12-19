@@ -1,8 +1,8 @@
 """Metrics and simple baselines for evaluating item embeddings.
 
-Customer-level functions work on (customers, items) matrices whose rows and columns
-follow `RetrievalData`. Scoring functions take only training purchase counts, so they
-have no access to held-out purchases.
+User-level functions work on (users, items) matrices whose rows and columns follow
+`RetrievalData`. Scoring functions take only training counts, so they have no access to
+held-out interactions.
 """
 
 from dataclasses import dataclass
@@ -10,51 +10,58 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from item_embeddings.corpus import filter_rare_items
-
 
 @dataclass(frozen=True)
 class RetrievalData:
-    """Purchases as (customers, items) matrices."""
+    """Interactions as dense (users, items) matrices."""
 
-    customer_ids: np.ndarray
-    """Customers with at least one training purchase of a vocabulary item, sorted."""
-    item_ids: np.ndarray
+    user_ids: pl.Series
+    """Evaluated users: those with both training and held-out interactions, sorted."""
+    item_ids: pl.Series
     """The vocabulary, sorted. These are the retrieval candidates for every method."""
+    popularity: np.ndarray
+    """Training interactions per item, over all users rather than only evaluated ones."""
     train_counts: np.ndarray
-    """How often each customer bought each item in training."""
+    """How often each user interacted with each item in training."""
     held_out: np.ndarray
-    """Whether each customer bought each item in the held-out period."""
+    """Whether each user interacted with each item in the held-out baskets."""
 
     @property
     def seen(self) -> np.ndarray:
-        """Whether each customer bought each item in training."""
+        """Whether each user interacted with each item in training."""
         return self.train_counts > 0
 
 
 def retrieval_data(
-    train_events: pl.DataFrame, held_out_events: pl.DataFrame, min_item_count: int
+    train_events: pl.DataFrame, held_out_events: pl.DataFrame, max_users: int | None = None
 ) -> RetrievalData:
-    """Index purchases. Customers and items are determined by `train_events` alone.
+    """Index interactions by user and item.
 
-    Held-out purchases of items outside the vocabulary are dropped.
+    The vocabulary is the items in `train_events`, so filter rare items first. Held-out
+    interactions with other items are dropped. If more than `max_users` users qualify, a
+    fixed random sample of them is evaluated.
     """
-    train = filter_rare_items(train_events, min_item_count)
-    customer_ids = train["customer_id"].unique().sort().to_numpy()
-    item_ids = train["item_id"].unique().sort().to_numpy()
+    popularity = train_events.group_by("item_id").len().sort("item_id")
+    item_ids = popularity["item_id"]
+    known = held_out_events.join(popularity, on="item_id", how="semi")
+    user_ids = (
+        known.join(train_events, on="user_id", how="semi").select("user_id").unique().to_series()
+    ).sort()
+    if max_users is not None and len(user_ids) > max_users:
+        user_ids = user_ids.sample(max_users, seed=0).sort()
+
+    users = pl.DataFrame({"user_id": user_ids}).with_row_index("row")
+    items = pl.DataFrame({"item_id": item_ids}).with_row_index("column")
 
     def count(events: pl.DataFrame) -> np.ndarray:
-        known = events.filter(
-            pl.col("customer_id").is_in(customer_ids.tolist()),
-            pl.col("item_id").is_in(item_ids.tolist()),
-        )
-        counts = np.zeros((len(customer_ids), len(item_ids)), dtype=np.int64)
-        rows = np.searchsorted(customer_ids, known["customer_id"].to_numpy())
-        columns = np.searchsorted(item_ids, known["item_id"].to_numpy())
-        np.add.at(counts, (rows, columns), 1)
+        cells = events.join(users, on="user_id").join(items, on="item_id")
+        counts = np.zeros((len(users), len(items)), dtype=np.int64)
+        np.add.at(counts, (cells["row"].to_numpy(), cells["column"].to_numpy()), 1)
         return counts
 
-    return RetrievalData(customer_ids, item_ids, count(train), count(held_out_events) > 0)
+    return RetrievalData(
+        user_ids, item_ids, popularity["len"].to_numpy(), count(train_events), count(known) > 0
+    )
 
 
 # Item representations
@@ -96,38 +103,32 @@ def similarity_correlation(item_vectors: np.ndarray, true_vectors: np.ndarray) -
     return spearman((item_vectors @ item_vectors.T)[pairs], (true_vectors @ true_vectors.T)[pairs])
 
 
-# Customer representations
+# User representations
 
 
 def embedding_scores(train_counts: np.ndarray, item_vectors: np.ndarray) -> np.ndarray:
-    """Score items by dot product with the customer's mean purchased item vector.
+    """Score items by dot product with the mean vector of the user's training items.
 
-    `item_vectors` must have unit length. Repeat purchases count each time.
+    `item_vectors` must have unit length. Repeat interactions count each time.
     """
-    customer_vectors = train_counts @ item_vectors / train_counts.sum(axis=1, keepdims=True)
-    return customer_vectors @ item_vectors.T
+    user_vectors = train_counts @ item_vectors / train_counts.sum(axis=1, keepdims=True)
+    return user_vectors @ item_vectors.T
 
 
-def popularity_scores(train_counts: np.ndarray) -> np.ndarray:
-    """Score items by total training purchases, the same for every customer."""
-    return np.broadcast_to(train_counts.sum(axis=0).astype(np.float64), train_counts.shape)
+def frequency_scores(train_counts: np.ndarray, popularity: np.ndarray) -> np.ndarray:
+    """Score items by the user's own training interactions, breaking ties by popularity.
 
-
-def frequency_scores(train_counts: np.ndarray) -> np.ndarray:
-    """Score items by the customer's own training purchases, breaking ties by popularity.
-
-    For items the customer has not bought, this ranks exactly as popularity does.
+    For items the user has not interacted with, this ranks exactly as popularity does.
     """
-    popularity = popularity_scores(train_counts)
     return train_counts + popularity / (popularity.max() + 1)
 
 
 def affinity_correlation(
     scores: np.ndarray, true_affinity: np.ndarray, candidates: np.ndarray
 ) -> float:
-    """Mean over customers of the Spearman correlation between scores and true affinity.
+    """Mean over users of the Spearman correlation between scores and true affinity.
 
-    Each customer is evaluated on their own candidates. Those with fewer than three are
+    Each user is evaluated on their own candidates. Those with fewer than three are
     skipped.
     """
     correlations = [
@@ -141,7 +142,7 @@ def affinity_correlation(
 def recall_and_ndcg(
     scores: np.ndarray, relevant: np.ndarray, candidates: np.ndarray, k: int
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return Recall@k and NDCG@k for each customer with a relevant candidate.
+    """Return Recall@k and NDCG@k for each user with a relevant candidate.
 
     Only candidates are ranked, and relevant items that are not candidates are ignored.
     Recall divides by the number of relevant candidates, even when that exceeds `k`.

@@ -1,0 +1,209 @@
+"""Compare models on one dataset and print the results."""
+
+import json
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import polars as pl
+
+from item_embeddings import evaluation as ev
+from item_embeddings.data import Dataset, filter_rare_items, split_by_user
+from item_embeddings.embeddings import normalized_vectors
+from item_embeddings.models import EmbeddingModel
+
+SCOPES = ("all", "seen", "new")
+
+
+def run_study(
+    name: str,
+    dataset: Dataset,
+    models: Mapping[str, EmbeddingModel],
+    *,
+    seeds: Sequence[int] = (0, 1, 2),
+    k: int = 10,
+    min_item_count: int = 5,
+    evaluate_on: Literal["validation", "test"] = "test",
+    max_users: int | None = 5_000,
+    output_dir: Path = Path("outputs"),
+) -> pl.DataFrame:
+    """Train each model with each seed, print a summary, and save the results as JSON.
+
+    The seeds replace each model's own. The dataset and its split stay fixed, so spread
+    across seeds reflects training randomness only. The first model is the reference that
+    the others' nearest neighbors are compared with.
+
+    Returns one row per measurement: model, seed, metric, value.
+    """
+    split = split_by_user(dataset.events)
+    train = filter_rare_items(split.train, min_item_count)
+    held_out = split.test if evaluate_on == "test" else split.validation
+    data = ev.retrieval_data(train, held_out, max_users)
+    if len(data.user_ids) == 0:
+        raise ValueError("no users to evaluate: check basket_id, timestamp, and min_item_count")
+
+    rows: list[dict[str, object]] = []
+
+    def record(model: str, seed: int | None, metrics: Mapping[str, float]) -> None:
+        for metric, value in metrics.items():
+            rows.append({"model": model, "seed": seed, "metric": metric, "value": float(value)})
+
+    reference_neighbors: dict[int, np.ndarray] = {}
+    for model_name, model in models.items():
+        for seed in seeds:
+            print(f"Training {model_name}, seed {seed}...", file=sys.stderr, flush=True)
+            start = time.perf_counter()
+            embeddings = replace(model, seed=seed).fit(train)
+            seconds = time.perf_counter() - start
+            if not embeddings["item_id"].equals(data.item_ids):
+                raise ValueError(f"{model_name} must return every training item, sorted by ID")
+
+            vectors = normalized_vectors(embeddings)
+            neighbors = ev.top_neighbors(vectors, k)
+            scores = ev.embedding_scores(data.train_counts, vectors)
+            record(model_name, seed, {"train seconds": seconds})
+            record(model_name, seed, _retrieval_metrics(scores, data, k))
+            record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
+            if seed in reference_neighbors:
+                overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)
+                record(model_name, seed, {"neighbor overlap": overlap})
+            else:
+                reference_neighbors[seed] = neighbors
+
+    baselines = {
+        "popularity": np.broadcast_to(data.popularity.astype(np.float64), data.held_out.shape),
+        "user frequency": ev.frequency_scores(data.train_counts, data.popularity),
+        "random": np.random.default_rng(0).random(data.held_out.shape),
+    }
+    for baseline, scores in baselines.items():
+        record(baseline, None, _retrieval_metrics(scores, data, k))
+
+    results = pl.DataFrame(rows, schema_overrides={"seed": pl.Int64})
+    facts = {
+        "Data": (
+            f"{dataset.events['user_id'].n_unique():,} users, "
+            f"{dataset.events['item_id'].n_unique():,} items, {len(dataset.events):,} events"
+        ),
+        "Training": (
+            f"{len(train):,} events, {len(data.item_ids):,} items seen at least "
+            f"{min_item_count} times"
+        ),
+        "Evaluation": f"{len(data.user_ids):,} users, {evaluate_on} split, top {k}",
+        "Seeds": ", ".join(map(str, seeds)),
+    }
+    _print_report(name, facts, results, list(models), list(baselines), k)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"{name.lower().replace(' ', '_')}.json"
+    report = {
+        "study": name,
+        **facts,
+        "models": {n: {"class": type(m).__name__, **asdict(m)} for n, m in models.items()},
+        "results": results.to_dicts(),
+    }
+    path.write_text(json.dumps(report, indent=2, default=str) + "\n")
+    print(f"\nSaved to {path}")
+    return results
+
+
+def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> dict[str, float]:
+    candidates = {"all": np.ones_like(data.seen), "seen": data.seen, "new": ~data.seen}
+    metrics = {}
+    for scope in SCOPES:
+        recall, ndcg = ev.recall_and_ndcg(scores, data.held_out, candidates[scope], k)
+        # A scope can be empty, for example if no user ever repeats an item.
+        metrics[f"recall {scope}"] = recall.mean() if len(recall) else np.nan
+        metrics[f"ndcg {scope}"] = ndcg.mean() if len(ndcg) else np.nan
+    return metrics
+
+
+def _label_metrics(
+    dataset: Dataset,
+    data: ev.RetrievalData,
+    vectors: np.ndarray,
+    neighbors: np.ndarray,
+    scores: np.ndarray,
+) -> dict[str, float]:
+    """Metrics that need categories or ground truth, for whichever the dataset has."""
+    metrics = {}
+    if dataset.items is not None:
+        categories = _lookup(dataset.items, data.item_ids, "category")
+        metrics["category precision"] = ev.category_precision(neighbors, categories)
+    if dataset.ground_truth is not None:
+        true_items = _lookup(dataset.ground_truth.items, data.item_ids, "latent")
+        true_users = _lookup(dataset.ground_truth.users, data.user_ids, "latent")
+        everything = np.ones_like(data.seen)
+        metrics["item similarity"] = ev.similarity_correlation(vectors, true_items)
+        metrics["user affinity"] = ev.affinity_correlation(
+            scores, true_users @ true_items.T, everything
+        )
+    return metrics
+
+
+def _lookup(frame: pl.DataFrame, ids: pl.Series, column: str) -> np.ndarray:
+    """Return `column` for each ID, in the order of `ids`."""
+    return (
+        ids.to_frame()
+        .join(frame, on=ids.name, how="left", maintain_order="left")[column]
+        .to_numpy()
+    )
+
+
+def _print_report(
+    name: str,
+    facts: Mapping[str, str],
+    results: pl.DataFrame,
+    models: list[str],
+    baselines: list[str],
+    k: int,
+) -> None:
+    means = {
+        (model, metric): value
+        for model, metric, value in results.group_by("model", "metric")
+        .agg(pl.col("value").mean())
+        .iter_rows()
+    }
+    label_width = max(len(row) for row in [*models, *baselines]) + 2
+
+    def table(title: str, columns: Mapping[str, str], names: list[str]) -> None:
+        """Print a table. `columns` maps metric names to headers."""
+        widths = {metric: max(len(header), 7) + 2 for metric, header in columns.items()}
+        header = "".join(h.rjust(widths[metric]) for metric, h in columns.items())
+        print(f"\n{title}\n{'':{label_width}}{header}")
+        for row in names:
+            cells = ""
+            for metric, width in widths.items():
+                value = means.get((row, metric), np.nan)
+                digits = 1 if metric == "train seconds" else 3
+                cells += ("-" if np.isnan(value) else f"{value:.{digits}f}").rjust(width)
+            print(f"{row:{label_width}}{cells}")
+
+    print(f"\n{name}\n{'=' * len(name)}")
+    for fact, value in facts.items():
+        print(f"{fact:{label_width}}{value}")
+
+    retrieval = {f"{m} {scope}": f"{m} {scope}" for m in ("recall", "ndcg") for scope in SCOPES}
+    table(f"Held-out retrieval @{k}", retrieval, [*models, *baselines])
+
+    quality = ("category precision", "item similarity", "user affinity", "neighbor overlap")
+    available = [m for m in quality if any((model, m) in means for model in models)]
+    short = {
+        "category precision": "category prec",
+        "neighbor overlap": f"overlap {models[0]}",
+        "train seconds": "seconds",
+    }
+    columns = {m: short.get(m, m) for m in [*available, "train seconds"]}
+    table("Embedding quality and cost", columns, models)
+
+    spread = (
+        results.filter(pl.col("metric") != "train seconds")
+        .group_by("model", "metric")
+        .agg(pl.col("value").std())["value"]
+        .max()
+    )
+    if spread is not None:
+        print(f"\nStandard deviation across seeds is at most {spread:.3f} for any score.")

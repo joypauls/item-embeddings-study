@@ -1,0 +1,56 @@
+# Reading a study
+
+`run_study` trains every model on the same data and prints two tables. All scores are
+between 0 and 1 except correlations, which can be negative. Higher is better, apart from
+overlap and time. Values for every seed, and all model settings, are saved to `outputs/`.
+
+## Held-out retrieval
+
+Each user is represented by the mean of the unit-length vectors of their training items,
+and items are ranked by dot product with it. The items in the user's latest basket are
+the right answers. With `evaluate_on="validation"` it is the second latest instead: use
+that while tuning, and keep `test` for final comparisons.
+
+- **recall**: share of the right answers that appear in the top k
+- **ndcg**: the same idea, with more credit for higher positions
+
+Each is reported for three sets of candidates:
+
+- **all**: every item in the vocabulary
+- **seen**: only items the user interacted with in training
+- **new**: only items they did not
+
+The baselines rank by overall popularity, by the user's own past counts (ties broken by
+popularity), and at random.
+
+## Embedding quality and cost
+
+- **category prec**: share of an item's k nearest neighbors in its category. Needs `items`.
+- **item similarity**: rank correlation between learned and true item similarity. Needs
+  ground truth.
+- **user affinity**: rank correlation between scores and true user-item affinity,
+  averaged over users. Needs ground truth.
+- **overlap**: share of nearest neighbors in common with the first model at the same seed.
+  Coordinates of separately trained embeddings are not comparable, but neighbors are. Two
+  equally good models can still differ, so this is not a quality score.
+- **seconds**: training time, with one measurement per seed, including data preparation inside `fit`.
+
+## Keep in mind
+
+- **Compare "seen" scores with the random row.** Users often have few seen items, so even
+  random ranking can score high.
+- **"User frequency" equals popularity for new items**, by construction.
+- **Cosine scoring ignores popularity.** Losing to the popularity baseline does not by
+  itself mean the embeddings missed users' interests.
+- **The synthetic data favors these models**, because it is generated from the kind of
+  similarity they look for. Use it to check that things work, not to pick a model.
+- **Splits are per user, not by date**, so some training data is later than other users'
+  held-out data. If you need to simulate deployment, split by date instead.
+- **Only users with at least three baskets are evaluated**, because the latest two are
+  held out and one must remain for training.
+- **Evaluation holds dense user-by-item and item-by-item matrices in memory.** Users are
+  sampled down to `max_users`, but for catalogs beyond roughly 10,000 items you will want
+  to process them in chunks.
+- **Gensim and the canonical model differ on very popular items.** On synthetic data with
+  basket training, the 10 most popular items had about 50% same-category neighbors in the
+  canonical model and 80% in Gensim, with equal averages overall. The cause is unknown.

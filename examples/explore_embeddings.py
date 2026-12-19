@@ -1,4 +1,4 @@
-"""Plot Gensim and PyTorch item embeddings with PCA and compare nearest neighbors.
+"""Plot item embeddings with PCA and compare nearest neighbors between models.
 
 Run with: uv run python examples/explore_embeddings.py
 """
@@ -8,10 +8,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from item_embeddings.corpus import split_by_customer
+from item_embeddings.data import filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors, normalized_vectors
-from item_embeddings.item2vec import Item2VecConfig, train_gensim
-from item_embeddings.item2vec_torch import train_torch
+from item_embeddings.models.item2vec import Item2Vec
+from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.synthetic import SyntheticConfig, generate
 
 SEED = 42
@@ -29,13 +29,15 @@ def pca_2d(vectors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def main() -> None:
-    dataset = generate(SyntheticConfig(n_customers=5_000, seed=SEED))
-    train = split_by_customer(dataset.events).train
-    config = Item2VecConfig(seed=SEED)
-    models = {"Gensim": train_gensim(train, config), "PyTorch": train_torch(train, config)}
-    category = dict(dataset.items.select("item_id", "category_id").iter_rows())
+    dataset = generate(SyntheticConfig(n_users=5_000, seed=SEED))
+    events = filter_rare_items(dataset.events, 5)
+    models = {
+        "Item2Vec": Item2Vec(seed=SEED).fit(events),
+        "Gensim": GensimItem2Vec(seed=SEED).fit(events),
+    }
+    category = dict(dataset.items.select("item_id", "category").iter_rows())
 
-    counts = train["item_id"].value_counts().sort("count", "item_id", descending=True)
+    counts = events["item_id"].value_counts().sort("count", "item_id", descending=True)
     for item_id in counts["item_id"].head(5):
         print(f"\nItem {item_id} (category {category[item_id]}), nearest neighbors:")
         for name, embeddings in models.items():

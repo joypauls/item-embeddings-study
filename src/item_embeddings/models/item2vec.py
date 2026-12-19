@@ -1,15 +1,17 @@
-"""PyTorch implementation of vanilla Item2Vec.
+"""Item2Vec: skip-gram with negative sampling over item sequences.
 
-Pair generation, negative sampling, the model, the loss, and the training loop are
-independent pieces, and `train_torch` wires them together. Everything except
-`train_torch` works with item indices (0 to n_items - 1) rather than item IDs.
+This is the canonical implementation and the starting point for variations. Read it from
+top to bottom: settings, pair generation, negative sampling, network, loss, training loop.
+Everything after `fit` works with item indices (0 to n_items - 1) rather than item IDs.
 
-Training follows word2vec, and so Gensim: plain SGD with a linearly decaying learning
-rate that applies per pair. The difference is that the pairs in a batch are updated
-together rather than one at a time, and are shuffled across sequences.
+Training follows word2vec: plain SGD with a linearly decaying learning rate that applies
+per pair. Unlike word2vec, pairs are shuffled and updated in batches, frequent items are
+not subsampled, and windows have a fixed size.
 """
 
+from collections import Counter
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -17,15 +19,23 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from item_embeddings.corpus import Corpus
+from item_embeddings.data import item_sequences
 from item_embeddings.embeddings import embedding_frame
-from item_embeddings.item2vec import Item2VecConfig, build_corpus
 
 
 @dataclass(frozen=True, kw_only=True)
-class TorchTrainingConfig:
-    """Training settings specific to the PyTorch implementation."""
+class Item2Vec:
+    sequences: Literal["baskets", "histories"] = "baskets"
+    """Learn from items in the same basket, or from each user's whole history."""
+    window: int | None = None
+    """Context items on each side. None uses the whole sequence, as suits unordered
+    baskets. Set this for histories, where the number of pairs grows quadratically."""
+    embedding_dim: int = 32
+    n_negatives: int = 5
+    negative_exponent: float = 0.75
+    """Negatives are drawn in proportion to item count raised to this power."""
 
+    epochs: int = 20
     batch_size: int = 256
     """Pairs per update. Gradients are summed, so batches that are large relative to the
     vocabulary take large steps and can diverge. With 500 items and the default learning
@@ -35,24 +45,36 @@ class TorchTrainingConfig:
     min_learning_rate: float = 0.0001
     """Learning rate reached at the end of training."""
     device: str = "cpu"
+    seed: int = 0
 
-    def __post_init__(self) -> None:
-        if self.batch_size < 1:
-            raise ValueError("batch_size must be at least 1")
-        if not 0 < self.min_learning_rate <= self.learning_rate:
-            raise ValueError("learning rates must satisfy 0 < min_learning_rate <= learning_rate")
+    def fit(self, events: pl.DataFrame) -> pl.DataFrame:
+        sequences = item_sequences(events, self.sequences)
+        counts = Counter(item for sequence in sequences for item in sequence)
+        item_ids = sorted(counts)
+        index = {item: i for i, item in enumerate(item_ids)}
+
+        targets, contexts = positive_pairs(
+            [[index[item] for item in sequence] for sequence in sequences], self.window
+        )
+        sampler = NegativeSampler(
+            torch.tensor([counts[item] for item in item_ids]), self.negative_exponent
+        )
+        generator = torch.Generator().manual_seed(self.seed)
+        network = SkipGram(len(item_ids), self.embedding_dim, generator)
+        train(network, targets, contexts, sampler, self, generator)
+        return embedding_frame(item_ids, network.target_embeddings.weight.detach().cpu().numpy())
 
 
-def positive_pairs(corpus: Corpus, window: int | None) -> tuple[np.ndarray, np.ndarray]:
-    """Return aligned arrays of target and context items.
+def positive_pairs(sequences: list[list[int]], window: int | None) -> tuple[Tensor, Tensor]:
+    """Return aligned tensors of target and context items.
 
     Each position is paired with every other position at most `window` away in the same
     sequence, or with all others if `window` is None. Pairs appear in both directions. An
-    item that repeats within a sequence can be paired with itself, as in Gensim.
+    item that repeats within a sequence can be paired with itself.
     """
     targets = [np.empty(0, dtype=np.int64)]
     contexts = [np.empty(0, dtype=np.int64)]
-    for sequence in corpus:
+    for sequence in sequences:
         items = np.array(sequence, dtype=np.int64)
         positions = np.arange(len(items))
         distance = np.abs(positions[:, None] - positions[None, :])
@@ -62,7 +84,7 @@ def positive_pairs(corpus: Corpus, window: int | None) -> tuple[np.ndarray, np.n
         target_positions, context_positions = np.nonzero(in_context)
         targets.append(items[target_positions])
         contexts.append(items[context_positions])
-    return np.concatenate(targets), np.concatenate(contexts)
+    return torch.from_numpy(np.concatenate(targets)), torch.from_numpy(np.concatenate(contexts))
 
 
 class NegativeSampler:
@@ -104,7 +126,7 @@ class SkipGram(nn.Module):
 def negative_sampling_loss(
     positive_logits: Tensor, negative_logits: Tensor, negative_mask: Tensor
 ) -> Tensor:
-    """Return the loss of each pair, without reduction.
+    """Return the loss of each pair, without reduction, so that pairs can be weighted.
 
     `positive_logits` has shape (batch,). `negative_logits` and `negative_mask` have shape
     (batch, n_negatives), and negatives where the mask is False are ignored.
@@ -116,47 +138,44 @@ def negative_sampling_loss(
 
 
 def train(
-    model: SkipGram,
+    network: SkipGram,
     targets: Tensor,
     contexts: Tensor,
     sampler: NegativeSampler,
-    *,
-    n_negatives: int,
-    epochs: int,
-    training: TorchTrainingConfig,
+    settings: Item2Vec,
     generator: torch.Generator,
 ) -> list[float]:
-    """Train `model` in place and return the mean loss per pair for each epoch.
+    """Train `network` in place and return the mean loss per pair for each epoch.
 
     Shuffling and sampling use `generator` on the CPU, so every device sees the same
-    batches. Only the batches and the model are moved to `training.device`.
+    batches. Only the batches and the network are moved to the device.
     """
     n_pairs = len(targets)
     if n_pairs == 0:
-        raise ValueError("no positive pairs to train on")
-    device = torch.device(training.device)
-    model.to(device)
-    optimizer = torch.optim.SGD(model.parameters(), lr=training.learning_rate)
-    n_steps = epochs * -(-n_pairs // training.batch_size)  # Ceiling division.
+        raise ValueError("no training pairs: every sequence has a single item")
+    device = torch.device(settings.device)
+    network.to(device)
+    optimizer = torch.optim.SGD(network.parameters(), lr=settings.learning_rate)
+    steps_per_epoch = -(-n_pairs // settings.batch_size)  # Ceiling division.
     scheduler = torch.optim.lr_scheduler.LinearLR(
         optimizer,
         start_factor=1.0,
-        end_factor=training.min_learning_rate / training.learning_rate,
-        total_iters=n_steps,
+        end_factor=settings.min_learning_rate / settings.learning_rate,
+        total_iters=settings.epochs * steps_per_epoch,
     )
 
     epoch_losses = []
-    for _ in range(epochs):
+    for _ in range(settings.epochs):
         total_loss = torch.zeros((), device=device)
-        for batch in torch.randperm(n_pairs, generator=generator).split(training.batch_size):
-            negatives = sampler.sample(len(batch), n_negatives, generator).to(device)
+        for batch in torch.randperm(n_pairs, generator=generator).split(settings.batch_size):
+            negatives = sampler.sample(len(batch), settings.n_negatives, generator).to(device)
             batch_targets = targets[batch].to(device)
             batch_contexts = contexts[batch].to(device).unsqueeze(1)
 
             loss = negative_sampling_loss(
-                positive_logits=model(batch_targets, batch_contexts).squeeze(1),
-                negative_logits=model(batch_targets, negatives),
-                # As in Gensim, skip negatives that are the true context item.
+                positive_logits=network(batch_targets, batch_contexts).squeeze(1),
+                negative_logits=network(batch_targets, negatives),
+                # Skip negatives that are the true context item, as word2vec does.
                 negative_mask=negatives != batch_contexts,
             ).sum()
 
@@ -167,37 +186,3 @@ def train(
             total_loss += loss.detach()
         epoch_losses.append(total_loss.item() / n_pairs)
     return epoch_losses
-
-
-def extract_embeddings(model: SkipGram, item_ids: np.ndarray) -> pl.DataFrame:
-    """Return the target embeddings as an embeddings frame. Row i belongs to `item_ids[i]`."""
-    return embedding_frame(item_ids, model.target_embeddings.weight.detach().cpu().numpy())
-
-
-def train_torch(
-    train_events: pl.DataFrame,
-    config: Item2VecConfig,
-    training: TorchTrainingConfig | None = None,
-) -> pl.DataFrame:
-    """Train on `train_events` only and return an embeddings frame (see `embeddings`).
-
-    The PyTorch counterpart of `item2vec.train_gensim`, with the same corpus and vocabulary.
-    """
-    corpus = build_corpus(train_events, config)
-    item_ids, item_counts = np.unique(np.concatenate(corpus), return_counts=True)
-    target_ids, context_ids = positive_pairs(corpus, config.window)
-
-    generator = torch.Generator().manual_seed(config.seed)
-    model = SkipGram(len(item_ids), config.embedding_dim, generator)
-    train(
-        model,
-        # item_ids is sorted, so this maps each ID to its index.
-        torch.from_numpy(np.searchsorted(item_ids, target_ids)),
-        torch.from_numpy(np.searchsorted(item_ids, context_ids)),
-        NegativeSampler(torch.from_numpy(item_counts), config.negative_exponent),
-        n_negatives=config.n_negatives,
-        epochs=config.epochs,
-        training=training or TorchTrainingConfig(),
-        generator=generator,
-    )
-    return extract_embeddings(model, item_ids)

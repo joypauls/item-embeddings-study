@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 from item_embeddings import evaluation as ev
-from item_embeddings.corpus import split_by_customer
+from item_embeddings.data import split_by_user
 from item_embeddings.synthetic import SyntheticConfig, generate
 
 
@@ -28,7 +28,7 @@ def test_similarity_correlation_ignores_rotation() -> None:
     assert ev.similarity_correlation(vectors, vectors @ rotation) == pytest.approx(1)
 
 
-def test_affinity_correlation_averages_customers_over_their_candidates() -> None:
+def test_affinity_correlation_averages_users_over_their_candidates() -> None:
     scores = np.array([[1.0, 2, 3, 0], [1, 2, 3, 0], [1, 2, 3, 0]])
     truth = np.array([[1.0, 2, 3, 9], [3, 2, 1, 9], [1, 2, 3, 9]])
     candidates = np.array([[True, True, True, False]] * 2 + [[True, False, False, False]])
@@ -56,35 +56,36 @@ def test_recall_and_ndcg() -> None:
 def test_scores() -> None:
     counts = np.array([[2, 1, 0, 0], [0, 3, 1, 0], [0, 0, 1, 0]])
     vectors = np.array([[1.0, 0], [0, 1], [0.6, 0.8], [-1, 0]])
-    # The first customer's mean vector is (2/3, 1/3).
+    # The first user's mean vector is (2/3, 1/3).
     np.testing.assert_allclose(
         ev.embedding_scores(counts, vectors)[0], [2 / 3, 1 / 3, 2 / 3, -2 / 3]
     )
-    assert ev.popularity_scores(counts)[2].tolist() == [2, 4, 2, 0]
-    # Own purchases come first, then the rest by popularity.
-    assert np.argsort(-ev.frequency_scores(counts)[2], kind="stable").tolist() == [2, 1, 0, 3]
+    # The user's own items come first, then the rest by popularity.
+    frequency = ev.frequency_scores(counts, popularity=counts.sum(axis=0))
+    assert np.argsort(-frequency[2], kind="stable").tolist() == [2, 1, 0, 3]
 
 
-def test_held_out_purchases_do_not_leak_into_training_inputs() -> None:
-    events = generate(SyntheticConfig(n_customers=200, n_items=50, n_categories=5)).events
-    split = split_by_customer(events)
+def test_held_out_events_do_not_leak_into_training_inputs() -> None:
+    events = generate(SyntheticConfig(n_users=200, n_items=50, n_categories=5)).events
+    split = split_by_user(events)
 
-    # Each customer's training purchases all come before their held-out ones.
-    last_train = split.train.group_by("customer_id").agg(pl.col("timestamp").max().alias("last"))
-    held_out = pl.concat([split.validation, split.test]).join(last_train, on="customer_id")
+    # Each user's training events all come before their held-out ones.
+    last_train = split.train.group_by("user_id").agg(pl.col("timestamp").max().alias("last"))
+    held_out = pl.concat([split.validation, split.test]).join(last_train, on="user_id")
     assert len(held_out) == len(split.validation) + len(split.test)
     assert (held_out["timestamp"] >= held_out["last"]).all()
 
-    # Rewriting every held-out purchase changes nothing the models or baselines can see.
-    is_held_out = pl.col("transaction_id").is_in(held_out["transaction_id"].unique().to_list())
-    altered = split_by_customer(
+    # Rewriting every held-out item changes nothing the models or baselines can see.
+    is_held_out = pl.col("basket_id").is_in(held_out["basket_id"].unique().to_list())
+    altered = split_by_user(
         events.with_columns(
             pl.when(is_held_out).then(49 - pl.col("item_id")).otherwise("item_id").alias("item_id")
         )
     )
     assert altered.train.equals(split.train)
-    original_data = ev.retrieval_data(split.train, split.test, min_item_count=5)
-    altered_data = ev.retrieval_data(altered.train, altered.test, min_item_count=5)
-    np.testing.assert_array_equal(original_data.item_ids, altered_data.item_ids)
+    original_data = ev.retrieval_data(split.train, split.test)
+    altered_data = ev.retrieval_data(altered.train, altered.test)
+    assert original_data.item_ids.equals(altered_data.item_ids)
+    np.testing.assert_array_equal(original_data.popularity, altered_data.popularity)
     np.testing.assert_array_equal(original_data.train_counts, altered_data.train_counts)
     assert not np.array_equal(original_data.held_out, altered_data.held_out)

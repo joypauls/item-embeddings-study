@@ -15,7 +15,7 @@ format:
 	uv run ruff format
 
 study:
-	uv run python studies/item2vec_enhanced.py
+	uv run python studies/all_models.py
 
 movielens:
 	uv run python studies/movielens.py

@@ -19,7 +19,7 @@ class EmbeddingModel(Protocol):
         """Train on `events` and return an embeddings frame (see `embeddings`).
 
         `events` has the columns described in `data.Dataset`, already split and with rare
-        items removed. Return one embedding for every item in it. The same events and
-        settings must give the same result.
+        items removed. Return one embedding for every item in it, and optionally a bias.
+        The same events and settings must give the same result.
         """
         ...

@@ -76,7 +76,10 @@ def run_study(
             neighbors = ev.top_neighbors(vectors, k)
             scores = ev.embedding_scores(data.train_counts, vectors)
             record(model_name, seed, {"train seconds": seconds})
-            record(model_name, seed, _retrieval_metrics(scores, data, k))
+            ranking = scores
+            if "bias" in embeddings.columns:
+                ranking = scores + embeddings["bias"].to_numpy()
+            record(model_name, seed, _retrieval_metrics(ranking, data, k))
             record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
             if seed in reference_neighbors:
                 overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)

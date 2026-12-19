@@ -7,7 +7,8 @@ overlap and time. Values for every seed, and all model settings, are saved to `o
 ## Held-out retrieval
 
 Each user is represented by the mean of the unit-length vectors of their training items,
-and items are ranked by dot product with it. The items in the user's latest basket are
+and items are ranked by dot product with it, plus the item's bias if the model returns one
+(only `TwoTower` does). The items in the user's latest basket are
 the right answers, or their latest event if the data has no baskets. `n_held_out` sets how
 many to use. With `evaluate_on="validation"` it is the ones just before those instead: use
 that while tuning, and keep `test` for final comparisons.
@@ -50,7 +51,8 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
 - **Compare "seen" scores with the random row.** Users often have few seen items, so even
   random ranking can score high.
 - **"User frequency" equals popularity for new items**, by construction.
-- **Cosine scoring ignores popularity.** Losing to the popularity baseline does not by
+- **Cosine scoring ignores popularity**, except for models that return a bias. That gives
+  them an advantage in retrieval, but not in the embedding quality table. Losing to the popularity baseline does not by
   itself mean the embeddings missed users' interests.
 - **The synthetic data favors these models**, because it is generated from the kind of
   similarity they look for. Use it to check that things work, not to pick a model.

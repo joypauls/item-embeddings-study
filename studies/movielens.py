@@ -21,6 +21,7 @@ from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
+from item_embeddings.models.two_tower import TwoTower
 from item_embeddings.study import run_study
 
 URL = "https://files.grouplens.org/datasets/movielens/ml-100k.zip"
@@ -88,13 +89,14 @@ if __name__ == "__main__":
         # The best Gensim settings found on the validation split.
         "gensim tuned": GensimItem2Vec(sequences="histories", window=100),
         "enhanced": EnhancedItem2Vec(sequences="histories"),
+        "two tower": TwoTower(),
     }
     run_study("MovieLens 100K", dataset, models, n_held_out=5)
 
     events = filter_rare_items(dataset.events, 5)
-    embeddings = models["enhanced"].fit(events)
+    embeddings = models["two tower"].fit(events)
     popular = events["item_id"].value_counts().sort("count", "item_id", descending=True)
-    print("\nNearest neighbors of popular movies (enhanced, trained on all events)")
+    print("\nNearest neighbors of popular movies (two tower, trained on all events)")
     for item_id in popular["item_id"].head(5):
         neighbors = nearest_neighbors(embeddings, item_id, k=4)["item_id"]
         print(f"{titles[item_id]}\n  " + "\n  ".join(titles[n] for n in neighbors))

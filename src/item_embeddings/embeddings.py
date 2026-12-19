@@ -2,6 +2,9 @@
 
 Embeddings are a frame with one row per item, sorted by `item_id`, and the columns
 `item_id` and `embedding` (fixed-size Float32 array).
+
+A model may add a `bias` column (Float32): a score per item, such as its popularity, to add
+to the dot product when ranking items for a user. It plays no part in item similarity.
 """
 
 from collections.abc import Sequence
@@ -10,11 +13,14 @@ import numpy as np
 import polars as pl
 
 
-def embedding_frame(item_ids: Sequence, vectors: np.ndarray) -> pl.DataFrame:
+def embedding_frame(
+    item_ids: Sequence, vectors: np.ndarray, bias: np.ndarray | None = None
+) -> pl.DataFrame:
     """Build an embeddings frame. Row i of `vectors` belongs to `item_ids[i]`."""
-    return pl.DataFrame({"item_id": item_ids, "embedding": vectors.astype(np.float32)}).sort(
-        "item_id"
-    )
+    columns = {"item_id": item_ids, "embedding": vectors.astype(np.float32)}
+    if bias is not None:
+        columns["bias"] = bias.astype(np.float32)
+    return pl.DataFrame(columns).sort("item_id")
 
 
 def normalized_vectors(embeddings: pl.DataFrame) -> np.ndarray:

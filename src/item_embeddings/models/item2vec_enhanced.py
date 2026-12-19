@@ -1,21 +1,18 @@
-"""Enhanced Item2Vec: the same idea as `item2vec`, trained for how embeddings are used.
+"""Enhanced Item2Vec: still skip-gram with negative sampling, with better choices.
 
-Learned embeddings are usually compared with each other by cosine similarity. Item2Vec
-trains something slightly different: dot products between two separate sets of vectors.
-This variant closes that gap, and differs from `item2vec` in four ways:
+The training signal is the same as in `item2vec`: for each pair of items, tell the true
+context from random negatives, using dot products. It differs in five ways:
 
 1. One embedding matrix. Items that occur together are pulled towards each other directly,
    rather than through a second set of context vectors that is thrown away.
-2. Unit-length vectors, so training optimizes cosine similarity. A temperature sets how
-   sharply the loss separates similar from dissimilar items.
-3. A softmax loss over many negatives that the whole batch shares, rather than a few
-   separate yes/no decisions per pair. Sharing makes the extra negatives cheap.
-4. Contexts are sampled from anywhere in the sequence. Long sequences then cost no more per
-   event than short ones, so histories need no window. The order of events is ignored.
-
-Compared with `item2vec`, it is better at retrieving held-out items, but its similarities
-follow item categories and true latent similarity less closely. See
-`studies/item2vec_enhanced.py`.
+2. A bias per context item. Most random pairs must score below zero, and the bias takes care
+   of that and of popularity. With a single matrix, the vectors would otherwise be distorted
+   to do it. The bias is only used in training.
+3. Contexts are sampled from anywhere in the sequence, ignoring order. Long sequences then
+   cost no more per event than short ones, so histories need no window.
+4. More negatives, with a flatter distribution (exponent 0.5 rather than 0.75). Very popular
+   items are then pushed away less often.
+5. Adam instead of plain SGD, which needs fewer epochs and handles rare items better.
 """
 
 from collections import Counter
@@ -38,10 +35,8 @@ class EnhancedItem2Vec:
     contexts_per_event: int = 5
     """How many contexts to sample for each event in each epoch."""
     embedding_dim: int = 32
-    temperature: float = 0.1
-    """Lower values focus training on the negatives most similar to the target."""
-    n_negatives: int = 512
-    """Negatives per batch, shared by all of its pairs."""
+    n_negatives: int = 20
+    """Negatives per pair."""
     negative_exponent: float = 0.5
     """Negatives are drawn in proportion to item count raised to this power. Higher values
     push popular items away from everything, and so recommend them less."""
@@ -63,7 +58,7 @@ class EnhancedItem2Vec:
         sampler = PairSampler([[index[i] for i in s] for s in sequences if len(s) > 1])
         item_counts = torch.tensor([counts[item] for item in item_ids])
         generator = torch.Generator().manual_seed(self.seed)
-        network = CosineEmbedding(len(item_ids), self.embedding_dim, generator)
+        network = SharedSkipGram(len(item_ids), self.embedding_dim, generator)
         train(network, sampler, item_counts, self, generator)
         return embedding_frame(item_ids, network.embeddings.weight.detach().cpu().numpy())
 
@@ -96,31 +91,38 @@ class PairSampler:
         return target_items[different], context_items[different]
 
 
-class CosineEmbedding(nn.Module):
-    """A single embedding matrix whose vectors are used at unit length."""
+class SharedSkipGram(nn.Module):
+    """Skip-gram with one embedding matrix for both targets and contexts, and a bias."""
 
     def __init__(self, n_items: int, embedding_dim: int, generator: torch.Generator) -> None:
         super().__init__()
         self.embeddings = nn.Embedding(n_items, embedding_dim)
-        nn.init.normal_(self.embeddings.weight, std=embedding_dim**-0.5, generator=generator)
+        bound = 0.5 / embedding_dim
+        nn.init.uniform_(self.embeddings.weight, -bound, bound, generator=generator)
+        self.context_bias = nn.Parameter(torch.zeros(n_items))
 
-    def forward(self, items: Tensor) -> Tensor:
-        return F.normalize(self.embeddings(items), dim=-1)
+    def forward(self, targets: Tensor, contexts: Tensor) -> Tensor:
+        """Score targets of shape (batch,) against contexts of shape (batch, n)."""
+        target_vectors = self.embeddings(targets).unsqueeze(1)
+        similarity = (target_vectors * self.embeddings(contexts)).sum(dim=-1)
+        return similarity + self.context_bias[contexts]
 
 
-def softmax_loss(positive_logits: Tensor, negative_logits: Tensor, negative_mask: Tensor) -> Tensor:
-    """Return the cross-entropy of picking the positive over the negatives, per pair.
+def negative_sampling_loss(
+    positive_logits: Tensor, negative_logits: Tensor, negative_mask: Tensor
+) -> Tensor:
+    """Return the loss of each pair, without reduction.
 
     `positive_logits` has shape (batch,). `negative_logits` and `negative_mask` have shape
     (batch, n_negatives), and negatives where the mask is False are ignored.
     """
-    negative_logits = negative_logits.masked_fill(~negative_mask, -torch.inf)
-    logits = torch.cat([positive_logits.unsqueeze(1), negative_logits], dim=1)
-    return torch.logsumexp(logits, dim=1) - positive_logits
+    positive_loss = -F.logsigmoid(positive_logits)
+    negative_loss = -(F.logsigmoid(-negative_logits) * negative_mask).sum(dim=1)
+    return positive_loss + negative_loss
 
 
 def train(
-    network: CosineEmbedding,
+    network: SharedSkipGram,
     sampler: PairSampler,
     item_counts: Tensor,
     settings: EnhancedItem2Vec,
@@ -144,22 +146,23 @@ def train(
         total_loss = torch.zeros((), device=device)
         for batch in torch.randperm(len(targets), generator=generator).split(settings.batch_size):
             batch_targets = targets[batch].to(device)
-            batch_contexts = contexts[batch].to(device)
-            negatives = torch.multinomial(
-                negative_weights, settings.n_negatives, replacement=True, generator=generator
-            ).to(device)
-
-            target_vectors = network(batch_targets)
-            cosine_positive = (target_vectors * network(batch_contexts)).sum(dim=-1)
-            cosine_negative = target_vectors @ network(negatives).T
-            # Ignore negatives that are the pair's own target or context.
-            is_negative = (negatives != batch_targets.unsqueeze(1)) & (
-                negatives != batch_contexts.unsqueeze(1)
+            batch_contexts = contexts[batch].to(device).unsqueeze(1)
+            negatives = (
+                torch.multinomial(
+                    negative_weights,
+                    len(batch) * settings.n_negatives,
+                    replacement=True,
+                    generator=generator,
+                )
+                .view(len(batch), settings.n_negatives)
+                .to(device)
             )
-            loss = softmax_loss(
-                cosine_positive / settings.temperature,
-                cosine_negative / settings.temperature,
-                is_negative,
+            loss = negative_sampling_loss(
+                positive_logits=network(batch_targets, batch_contexts).squeeze(1),
+                negative_logits=network(batch_targets, negatives),
+                # Ignore negatives that are the pair's own target or context.
+                negative_mask=(negatives != batch_targets.unsqueeze(1))
+                & (negatives != batch_contexts),
             )
 
             optimizer.zero_grad()

@@ -4,9 +4,10 @@ A starting point for learning item embeddings from user behavior: vectors that p
 items close together when the same users interact with them. Fork it, point it at your own
 data, and try your own variations.
 
-It includes a readable PyTorch implementation of Item2Vec, an enhanced variant, Gensim's
-version as a benchmark, a synthetic dataset, and a way to compare models. It is **not production
-code**: it favors clarity over speed and scale, and runs in memory on one machine.
+It includes readable PyTorch implementations of Item2Vec, an enhanced variant, and a
+two-tower model, with Gensim's Item2Vec as a benchmark, a synthetic dataset, and a way to
+compare models. It is **not production code**: it favors clarity over speed and scale, and
+runs in memory on one machine.
 
 ## Quick start
 
@@ -53,10 +54,14 @@ Item2Vec can learn from two kinds of context, and you choose one:
 | `Item2Vec(sequences="baskets")` | All other items in its basket | You have baskets of two or more items |
 | `Item2Vec(sequences="histories", window=5)` | The 5 items before and after it in the user's history | You have no baskets, or they are small |
 
-[`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) takes the same
-`sequences` option but has no window. It retrieves held-out items better than `Item2Vec`
-and trains faster, but its neighbors match categories and true similarity less closely.
-Choose by what you need: recommendations, or finding similar items.
+The other models take the same `sequences` option but have no window:
+
+| Model | What it is |
+|---|---|
+| [`Item2Vec`](src/item_embeddings/models/item2vec.py) | The canonical version: skip-gram with negative sampling |
+| [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling |
+| [`TwoTower`](src/item_embeddings/models/two_tower.py) | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
+| [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py) | Gensim's Item2Vec, as a benchmark |
 
 Then copy the study closest to your data, [item2vec_baseline.py](studies/item2vec_baseline.py)
 (with baskets) or [movielens.py](studies/movielens.py) (without), and replace its

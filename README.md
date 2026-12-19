@@ -18,7 +18,8 @@ uv sync
 uv run python studies/item2vec_baseline.py
 ```
 
-This trains the models on synthetic data and prints a comparison.
+This trains the models on synthetic data and prints a comparison. For real data, try
+[studies/movielens.py](studies/movielens.py), which downloads MovieLens 100K.
 [studies/README.md](studies/README.md) explains how to read it.
 
 ## Use your own data
@@ -32,29 +33,37 @@ from item_embeddings.data import Dataset
 events = pl.read_parquet("data/orders.parquet").select(
     user_id="account",
     item_id="sku",
-    basket_id="order_number",
     timestamp="ordered_at",
+    basket_id="order_number",  # Optional
 )
 dataset = Dataset(events)
 ```
 
 - **IDs** can be integers or strings.
-- **`basket_id`** groups items that occurred together: an order, a session, a playlist. If
-  you have no such grouping, use `events.with_row_index("basket_id")` and train on
-  histories with `Item2Vec(sequences="histories", window=5)`.
+- **`basket_id`** is optional. It groups items that occurred together: an order, a session,
+  a playlist. Leave it out for data such as ratings, views, or listens.
+- **Events are positive interactions.** Filter out anything that isn't, such as low ratings.
 - **Categories** are optional. Pass `items=`, a frame with `item_id` and `category`, to
   also measure whether neighbors share a category. Any meaningful label works.
 
-Then copy [studies/item2vec_baseline.py](studies/item2vec_baseline.py) and replace its
+Item2Vec can learn from two kinds of context, and you choose one:
+
+| | Context of an item | Use when |
+|---|---|---|
+| `Item2Vec(sequences="baskets")` | All other items in its basket | You have baskets of two or more items |
+| `Item2Vec(sequences="histories", window=5)` | The 5 items before and after it in the user's history | You have no baskets, or they are small |
+
+Then copy the study closest to your data, [item2vec_baseline.py](studies/item2vec_baseline.py)
+(with baskets) or [movielens.py](studies/movielens.py) (without), and replace its
 `load_data`. Metrics that need information you don't have are left out. Expect to revisit
-`min_item_count`, `embedding_dim`, `epochs`, and `batch_size` for your data.
+`window`, `min_item_count`, `embedding_dim`, `epochs`, and `batch_size` for your data.
 
 ## Add a model
 
 1. Copy [models/item2vec.py](src/item_embeddings/models/item2vec.py) to a new file in the
    same folder and rename the `Item2Vec` class. The file is self-contained, so you can
    change anything in it.
-2. Add it to the `models` in a study, next to `Item2Vec()`.
+2. Add it to the `models` in a study, next to `Item2Vec`.
 3. Add it to the list in [tests/test_models.py](tests/test_models.py) to check that it
    follows the interface.
 
@@ -68,7 +77,7 @@ from item_embeddings.data import filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.item2vec import Item2Vec
 
-embeddings = Item2Vec(embedding_dim=64).fit(filter_rare_items(dataset.events, 5))
+embeddings = Item2Vec(sequences="histories").fit(filter_rare_items(dataset.events, 5))
 nearest_neighbors(embeddings, item_id="A-1042", k=10)
 ```
 

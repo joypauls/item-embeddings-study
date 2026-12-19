@@ -83,7 +83,7 @@ def test_training_separates_unrelated_items(generator: torch.Generator) -> None:
     # Items 0-2 only ever occur together, and so do items 3-5.
     targets, contexts = positive_pairs([[0, 1, 2], [3, 4, 5]] * 50, window=None)
     network = SkipGram(6, 8, generator)
-    settings = Item2Vec(n_negatives=3, epochs=20, batch_size=16)
+    settings = Item2Vec(sequences="baskets", n_negatives=3, epochs=20, batch_size=16)
     sampler = NegativeSampler(torch.ones(6), exponent=0.75)
     losses = train(network, targets, contexts, sampler, settings, generator)
     assert losses[-1] < losses[0]

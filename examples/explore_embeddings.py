@@ -32,8 +32,8 @@ def main() -> None:
     dataset = generate(SyntheticConfig(n_users=5_000, seed=SEED))
     events = filter_rare_items(dataset.events, 5)
     models = {
-        "Item2Vec": Item2Vec(seed=SEED).fit(events),
-        "Gensim": GensimItem2Vec(seed=SEED).fit(events),
+        "Item2Vec": Item2Vec(sequences="baskets", seed=SEED).fit(events),
+        "Gensim": GensimItem2Vec(sequences="baskets", seed=SEED).fit(events),
     }
     category = dict(dataset.items.select("item_id", "category").iter_rows())
 

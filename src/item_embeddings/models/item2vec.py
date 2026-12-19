@@ -25,11 +25,15 @@ from item_embeddings.embeddings import embedding_frame
 
 @dataclass(frozen=True, kw_only=True)
 class Item2Vec:
-    sequences: Literal["baskets", "histories"] = "baskets"
-    """Learn from items in the same basket, or from each user's whole history."""
-    window: int | None = None
-    """Context items on each side. None uses the whole sequence, as suits unordered
-    baskets. Set this for histories, where the number of pairs grows quadratically."""
+    sequences: Literal["baskets", "histories"]
+    """What counts as context, which depends on your data, so there is no default:
+
+    - "baskets": every other item in the same basket. Needs `basket_id`.
+    - "histories": nearby items in the user's history, up to `window` away. Works for any
+      data.
+    """
+    window: int = 5
+    """Context items on each side. Only used for histories."""
     embedding_dim: int = 32
     n_negatives: int = 5
     negative_exponent: float = 0.75
@@ -54,7 +58,8 @@ class Item2Vec:
         index = {item: i for i, item in enumerate(item_ids)}
 
         targets, contexts = positive_pairs(
-            [[index[item] for item in sequence] for sequence in sequences], self.window
+            [[index[item] for item in sequence] for sequence in sequences],
+            window=None if self.sequences == "baskets" else self.window,
         )
         sampler = NegativeSampler(
             torch.tensor([counts[item] for item in item_ids]), self.negative_exponent

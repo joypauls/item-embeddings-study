@@ -13,9 +13,10 @@ from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.synthetic import SyntheticConfig, generate
 
 MODELS = [
-    Item2Vec(embedding_dim=8, epochs=1),
+    Item2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
     Item2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),
-    GensimItem2Vec(embedding_dim=8, epochs=1),
+    GensimItem2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
+    GensimItem2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),
 ]
 
 

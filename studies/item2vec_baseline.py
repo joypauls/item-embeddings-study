@@ -21,9 +21,9 @@ if __name__ == "__main__":
         load_data(),
         # The first model is the reference for neighbor overlap.
         models={
-            "item2vec": Item2Vec(),
-            "gensim": GensimItem2Vec(),
-            "item2vec histories": Item2Vec(sequences="histories", window=5),
+            "baskets": Item2Vec(sequences="baskets"),
+            "gensim baskets": GensimItem2Vec(sequences="baskets"),
+            "histories": Item2Vec(sequences="histories", window=5),
             "gensim histories": GensimItem2Vec(sequences="histories", window=5),
         },
     )

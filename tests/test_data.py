@@ -50,3 +50,17 @@ def test_split_holds_out_latest_baskets(events: pl.DataFrame) -> None:
 def test_dataset_rejects_baskets_shared_by_users(events: pl.DataFrame) -> None:
     with pytest.raises(ValueError, match="shared by several users"):
         Dataset(events.with_columns(basket_id=pl.lit(0)))
+
+
+def test_data_without_baskets(events: pl.DataFrame) -> None:
+    events = Dataset(events.drop("basket_id")).events
+    assert item_sequences(events, "histories") == [[10, 20, 40, 30, 10], [10, 20]]
+    with pytest.raises(ValueError, match="histories"):
+        item_sequences(events, "baskets")
+
+    # User 1's last two events are held out one by one. User 2 has too few.
+    split = split_by_user(events, n_validation=1, n_test=1)
+    assert split.test.select("user_id", "item_id").rows() == [(1, 10)]
+    assert split.validation.select("user_id", "item_id").rows() == [(1, 30)]
+    assert split.train.columns == events.columns
+    assert len(split.train) == 5

@@ -8,7 +8,8 @@ overlap and time. Values for every seed, and all model settings, are saved to `o
 
 Each user is represented by the mean of the unit-length vectors of their training items,
 and items are ranked by dot product with it. The items in the user's latest basket are
-the right answers. With `evaluate_on="validation"` it is the second latest instead: use
+the right answers, or their latest event if the data has no baskets. `n_held_out` sets how
+many to use. With `evaluate_on="validation"` it is the ones just before those instead: use
 that while tuning, and keep `test` for final comparisons.
 
 - **recall**: share of the right answers that appear in the top k
@@ -19,6 +20,9 @@ Each is reported for three sets of candidates:
 - **all**: every item in the vocabulary
 - **seen**: only items the user interacted with in training
 - **new**: only items they did not
+
+If users never repeat an item, as in MovieLens, there are no "seen" results. Read "new" in
+that case, because "all" spends top-k places on items the user already has.
 
 The baselines rank by overall popularity, by the user's own past counts (ties broken by
 popularity), and at random.
@@ -44,10 +48,13 @@ popularity), and at random.
   itself mean the embeddings missed users' interests.
 - **The synthetic data favors these models**, because it is generated from the kind of
   similarity they look for. Use it to check that things work, not to pick a model.
+- **Histories are only as good as your timestamps.** If many events share one, or were
+  logged in bulk, nearby items are not really related. Try a wider `window`.
 - **Splits are per user, not by date**, so some training data is later than other users'
   held-out data. If you need to simulate deployment, split by date instead.
-- **Only users with at least three baskets are evaluated**, because the latest two are
-  held out and one must remain for training.
+- **Only users with enough baskets (or events) are evaluated**: more than twice
+  `n_held_out`, since validation and test each take that many and one must remain for
+  training.
 - **Evaluation holds dense user-by-item and item-by-item matrices in memory.** Users are
   sampled down to `max_users`, but for catalogs beyond roughly 10,000 items you will want
   to process them in chunks.

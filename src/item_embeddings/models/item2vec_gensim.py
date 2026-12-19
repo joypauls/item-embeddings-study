@@ -18,8 +18,8 @@ from item_embeddings.embeddings import embedding_frame
 class GensimItem2Vec:
     """The settings have the same meaning and defaults as in `item2vec.Item2Vec`."""
 
-    sequences: Literal["baskets", "histories"] = "baskets"
-    window: int | None = None
+    sequences: Literal["baskets", "histories"]
+    window: int = 5
     embedding_dim: int = 32
     n_negatives: int = 5
     negative_exponent: float = 0.75
@@ -30,10 +30,12 @@ class GensimItem2Vec:
 
     def fit(self, events: pl.DataFrame) -> pl.DataFrame:
         sequences = item_sequences(events, self.sequences)
+        # A window as long as the largest basket always covers the whole basket.
+        largest = max(len(sequence) for sequence in sequences)
         model = Word2Vec(
             sentences=sequences,
             vector_size=self.embedding_dim,
-            window=self.window or max(len(sequence) for sequence in sequences),
+            window=largest if self.sequences == "baskets" else self.window,
             min_count=1,  # Rare items are already filtered out.
             sg=1,
             hs=0,

@@ -27,6 +27,7 @@ def run_study(
     seeds: Sequence[int] = (0, 1, 2),
     k: int = 10,
     min_item_count: int = 5,
+    n_held_out: int = 1,
     evaluate_on: Literal["validation", "test"] = "test",
     max_users: int | None = 5_000,
     output_dir: Path = Path("outputs"),
@@ -37,14 +38,17 @@ def run_study(
     across seeds reflects training randomness only. The first model is the reference that
     the others' nearest neighbors are compared with.
 
+    `n_held_out` is the number of baskets, or of events if there are no baskets, held out
+    per user for each of validation and test.
+
     Returns one row per measurement: model, seed, metric, value.
     """
-    split = split_by_user(dataset.events)
+    split = split_by_user(dataset.events, n_validation=n_held_out, n_test=n_held_out)
     train = filter_rare_items(split.train, min_item_count)
     held_out = split.test if evaluate_on == "test" else split.validation
     data = ev.retrieval_data(train, held_out, max_users)
     if len(data.user_ids) == 0:
-        raise ValueError("no users to evaluate: check basket_id, timestamp, and min_item_count")
+        raise ValueError("no users to evaluate: lower n_held_out or min_item_count")
 
     rows: list[dict[str, object]] = []
 
@@ -83,6 +87,7 @@ def run_study(
         record(baseline, None, _retrieval_metrics(scores, data, k))
 
     results = pl.DataFrame(rows, schema_overrides={"seed": pl.Int64})
+    unit = "basket" if "basket_id" in dataset.events.columns else "event"
     facts = {
         "Data": (
             f"{dataset.events['user_id'].n_unique():,} users, "
@@ -92,7 +97,10 @@ def run_study(
             f"{len(train):,} events, {len(data.item_ids):,} items seen at least "
             f"{min_item_count} times"
         ),
-        "Evaluation": f"{len(data.user_ids):,} users, {evaluate_on} split, top {k}",
+        "Evaluation": (
+            f"{len(data.user_ids):,} users, {evaluate_on} split "
+            f"({n_held_out} {unit}{'s' if n_held_out > 1 else ''} each), top {k}"
+        ),
         "Seeds": ", ".join(map(str, seeds)),
     }
     _print_report(name, facts, results, list(models), list(baselines), k)
@@ -115,9 +123,10 @@ def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> di
     metrics = {}
     for scope in SCOPES:
         recall, ndcg = ev.recall_and_ndcg(scores, data.held_out, candidates[scope], k)
-        # A scope can be empty, for example if no user ever repeats an item.
-        metrics[f"recall {scope}"] = recall.mean() if len(recall) else np.nan
-        metrics[f"ndcg {scope}"] = ndcg.mean() if len(ndcg) else np.nan
+        # A scope can be empty: if no user ever repeats an item, nothing "seen" is held out.
+        if len(recall) > 0:
+            metrics[f"recall {scope}"] = recall.mean()
+            metrics[f"ndcg {scope}"] = ndcg.mean()
     return metrics
 
 
@@ -170,7 +179,8 @@ def _print_report(
     label_width = max(len(row) for row in [*models, *baselines]) + 2
 
     def table(title: str, columns: Mapping[str, str], names: list[str]) -> None:
-        """Print a table. `columns` maps metric names to headers."""
+        """Print a table. `columns` maps metric names to headers. Empty ones are left out."""
+        columns = {m: h for m, h in columns.items() if any((row, m) in means for row in names)}
         widths = {metric: max(len(header), 7) + 2 for metric, header in columns.items()}
         header = "".join(h.rjust(widths[metric]) for metric, h in columns.items())
         print(f"\n{title}\n{'':{label_width}}{header}")
@@ -190,13 +200,12 @@ def _print_report(
     table(f"Held-out retrieval @{k}", retrieval, [*models, *baselines])
 
     quality = ("category precision", "item similarity", "user affinity", "neighbor overlap")
-    available = [m for m in quality if any((model, m) in means for model in models)]
     short = {
         "category precision": "category prec",
         "neighbor overlap": f"overlap {models[0]}",
         "train seconds": "seconds",
     }
-    columns = {m: short.get(m, m) for m in [*available, "train seconds"]}
+    columns = {m: short.get(m, m) for m in (*quality, "train seconds")}
     table("Embedding quality and cost", columns, models)
 
     spread = (

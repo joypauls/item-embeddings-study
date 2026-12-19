@@ -4,13 +4,13 @@ Exploring and benchmarking behavioral entity embeddings: vector representations
 of entities, such as items, learned from how people interact with them.
 
 This is an experimental research project, not a production library or
-recommendation service. Expect things to change without notice. No models or
-datasets are implemented yet.
+recommendation service. Expect things to change without notice.
 
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/), which installs the Python version in
-`.python-version` if needed.
+`.python-version` if needed. The project is pinned to Python 3.13 because Gensim
+4.4 does not build on 3.14.
 
 ```sh
 uv sync
@@ -24,10 +24,52 @@ uv run ruff check --fix    # lint
 uv run ruff format         # format
 ```
 
+## Synthetic data
+
+`item_embeddings.synthetic` simulates customers buying items according to hidden
+interests and item popularity:
+
+```python
+from item_embeddings.synthetic import SyntheticConfig, generate
+
+dataset = generate(SyntheticConfig(n_customers=2_000, noise=0.2, seed=42))
+dataset.events  # transaction_id, customer_id, item_id, timestamp
+dataset.items  # item_id, category_id
+dataset.ground_truth  # latent vectors: for evaluation only, never for training
+```
+
+The module docstring describes the generative process. For descriptive statistics
+of a sample dataset, run:
+
+```sh
+uv run python examples/synthetic_data.py
+```
+
+## Item2Vec
+
+`item_embeddings.item2vec` trains a Gensim skip-gram model with negative sampling,
+on either transaction baskets or customer purchase histories:
+
+```python
+from item_embeddings.corpus import split_by_customer
+from item_embeddings.item2vec import Item2VecConfig, train_gensim
+
+split = split_by_customer(dataset.events, n_validation=1, n_test=1)
+embeddings = train_gensim(split.train, Item2VecConfig(corpus="baskets", seed=42))
+# One row per item: item_id, embedding
+```
+
+To train on synthetic data and print nearest neighbors, run:
+
+```sh
+uv run python examples/item2vec_gensim.py
+```
+
 ## Layout
 
 - `src/item_embeddings/`: the Python package
 - `tests/`: pytest tests
+- `examples/`: runnable example scripts
 
 Git ignores `data/`, `models/`, `checkpoints/`, `outputs/`, and `runs/` at the
 repository root, along with common data and model file formats. Keep datasets,

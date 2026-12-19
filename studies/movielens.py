@@ -19,6 +19,7 @@ import polars as pl
 from item_embeddings.data import Dataset, filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.item2vec import Item2Vec
+from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.study import run_study
 
@@ -84,13 +85,16 @@ if __name__ == "__main__":
     models = {
         "item2vec": Item2Vec(sequences="histories", window=20, batch_size=1024),
         "gensim": GensimItem2Vec(sequences="histories", window=20),
+        # The best Gensim settings found on the validation split.
+        "gensim tuned": GensimItem2Vec(sequences="histories", window=100),
+        "enhanced": EnhancedItem2Vec(sequences="histories"),
     }
     run_study("MovieLens 100K", dataset, models, n_held_out=5)
 
     events = filter_rare_items(dataset.events, 5)
-    embeddings = models["item2vec"].fit(events)
+    embeddings = models["enhanced"].fit(events)
     popular = events["item_id"].value_counts().sort("count", "item_id", descending=True)
-    print("\nNearest neighbors of popular movies (item2vec, trained on all events)")
+    print("\nNearest neighbors of popular movies (enhanced, trained on all events)")
     for item_id in popular["item_id"].head(5):
         neighbors = nearest_neighbors(embeddings, item_id, k=4)["item_id"]
         print(f"{titles[item_id]}\n  " + "\n  ".join(titles[n] for n in neighbors))

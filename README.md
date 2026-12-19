@@ -4,8 +4,8 @@ A starting point for learning item embeddings from user behavior: vectors that p
 items close together when the same users interact with them. Fork it, point it at your own
 data, and try your own variations.
 
-It includes a readable PyTorch implementation of Item2Vec, Gensim's version as a
-benchmark, a synthetic dataset, and a way to compare models. It is **not production
+It includes a readable PyTorch implementation of Item2Vec, an enhanced variant, Gensim's
+version as a benchmark, a synthetic dataset, and a way to compare models. It is **not production
 code**: it favors clarity over speed and scale, and runs in memory on one machine.
 
 ## Quick start
@@ -52,6 +52,11 @@ Item2Vec can learn from two kinds of context, and you choose one:
 |---|---|---|
 | `Item2Vec(sequences="baskets")` | All other items in its basket | You have baskets of two or more items |
 | `Item2Vec(sequences="histories", window=5)` | The 5 items before and after it in the user's history | You have no baskets, or they are small |
+
+[`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) takes the same
+`sequences` option but has no window. It retrieves held-out items better than `Item2Vec`
+and trains faster, but its neighbors match categories and true similarity less closely.
+Choose by what you need: recommendations, or finding similar items.
 
 Then copy the study closest to your data, [item2vec_baseline.py](studies/item2vec_baseline.py)
 (with baskets) or [movielens.py](studies/movielens.py) (without), and replace its

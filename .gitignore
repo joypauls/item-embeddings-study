@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project: datasets, model artifacts, and experiment outputs
+# Directories are anchored to the repo root so that packages such as
+# src/item_embeddings/data/ are not ignored.
+/data/
+/models/
+/checkpoints/
+/outputs/
+/runs/
+*.parquet
+*.arrow
+*.feather
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.safetensors

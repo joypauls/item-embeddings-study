@@ -47,19 +47,24 @@ uv run python examples/synthetic_data.py
 
 ## Item2Vec
 
-`item_embeddings.item2vec` trains a Gensim skip-gram model with negative sampling,
-on either transaction baskets or customer purchase histories:
+Skip-gram with negative sampling, trained on either transaction baskets or customer
+purchase histories. There are two implementations, which share the same configuration,
+training corpus, and output format: Gensim (the reference) and PyTorch.
 
 ```python
 from item_embeddings.corpus import split_by_customer
 from item_embeddings.item2vec import Item2VecConfig, train_gensim
+from item_embeddings.item2vec_torch import TorchTrainingConfig, train_torch
 
 split = split_by_customer(dataset.events, n_validation=1, n_test=1)
-embeddings = train_gensim(split.train, Item2VecConfig(corpus="baskets", seed=42))
-# One row per item: item_id, embedding
+config = Item2VecConfig(corpus="baskets", seed=42)
+
+# Both return one row per item: item_id, embedding
+gensim_embeddings = train_gensim(split.train, config)
+torch_embeddings = train_torch(split.train, config, TorchTrainingConfig(batch_size=256))
 ```
 
-To train on synthetic data and print nearest neighbors, run:
+To train the Gensim model on synthetic data and print nearest neighbors, run:
 
 ```sh
 uv run python examples/item2vec_gensim.py

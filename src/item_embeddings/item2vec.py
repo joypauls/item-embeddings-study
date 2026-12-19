@@ -1,6 +1,9 @@
 """Vanilla Item2Vec: skip-gram with negative sampling over item sequences.
 
-The Gensim implementation is the reference. It disables frequent-item subsampling and
+This module holds the configuration and corpus shared by all implementations, plus the
+Gensim implementation, which is the reference. The PyTorch one is in `item2vec_torch`.
+
+The Gensim implementation disables frequent-item subsampling and
 randomized context windows, so every pair of items within the window is a training pair.
 """
 
@@ -11,7 +14,7 @@ import numpy as np
 import polars as pl
 from gensim.models import Word2Vec
 
-from item_embeddings.corpus import basket_corpus, filter_rare_items, history_corpus
+from item_embeddings.corpus import Corpus, basket_corpus, filter_rare_items, history_corpus
 from item_embeddings.embeddings import embedding_frame
 
 
@@ -39,6 +42,17 @@ class Item2VecConfig:
             raise ValueError("window must be at least 1, or None for the whole sequence")
 
 
+def build_corpus(train_events: pl.DataFrame, config: Item2VecConfig) -> Corpus:
+    """Filter rare items and build the training sequences.
+
+    The distinct items in the result are the vocabulary.
+    """
+    events = filter_rare_items(train_events, config.min_item_count)
+    if events.is_empty():
+        raise ValueError("no items meet min_item_count")
+    return basket_corpus(events) if config.corpus == "baskets" else history_corpus(events)
+
+
 def train_gensim(train_events: pl.DataFrame, config: Item2VecConfig) -> pl.DataFrame:
     """Train on `train_events` only and return an embeddings frame (see `embeddings`).
 
@@ -49,10 +63,7 @@ def train_gensim(train_events: pl.DataFrame, config: Item2VecConfig) -> pl.DataF
     dot product of exactly -1.0 for an error and uses 0 for that single update. This is
     rare, deterministic, and harmless.
     """
-    events = filter_rare_items(train_events, config.min_item_count)
-    if events.is_empty():
-        raise ValueError("no items meet min_item_count")
-    corpus = basket_corpus(events) if config.corpus == "baskets" else history_corpus(events)
+    corpus = build_corpus(train_events, config)
 
     model = Word2Vec(
         sentences=corpus,

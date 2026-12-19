@@ -65,6 +65,16 @@ def test_scores() -> None:
     assert np.argsort(-frequency[2], kind="stable").tolist() == [2, 1, 0, 3]
 
 
+def test_ease_learns_which_items_go_together() -> None:
+    # Items "a" and "b" always occur together, and "c" occurs alone.
+    events = pl.DataFrame(
+        {"user_id": [1, 1, 2, 2, 3], "item_id": ["a", "b", "a", "b", "c"]},
+    )
+    weights = ev.ease_weights(events, pl.Series(["a", "b", "c"]), regularization=1.0)
+    # Ridge regression of b on a: 2 co-occurrences / (2 occurrences + 1).
+    np.testing.assert_allclose(weights, [[0, 2 / 3, 0], [2 / 3, 0, 0], [0, 0, 0]], atol=1e-12)
+
+
 def test_held_out_events_do_not_leak_into_training_inputs() -> None:
     events = generate(SyntheticConfig(n_users=200, n_items=50, n_categories=5)).events
     split = split_by_user(events)

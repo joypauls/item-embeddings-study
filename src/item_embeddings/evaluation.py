@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
+from scipy.sparse import csr_array
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,34 @@ def frequency_scores(train_counts: np.ndarray, popularity: np.ndarray) -> np.nda
     For items the user has not interacted with, this ranks exactly as popularity does.
     """
     return train_counts + popularity / (popularity.max() + 1)
+
+
+def ease_weights(
+    train_events: pl.DataFrame, item_ids: pl.Series, regularization: float
+) -> np.ndarray:
+    """Fit EASE (Steck, 2019), a linear recommender that is simple but hard to beat.
+
+    Returns an (items, items) matrix where entry (i, j) is how much having item i predicts
+    having item j. Score users with `seen @ weights`. It has no item embeddings. Memory
+    grows with the square of the number of items, and time with its cube.
+    """
+    items = pl.DataFrame({"item_id": item_ids}).with_row_index("column")
+    cells = (
+        train_events.select("user_id", "item_id")
+        .unique()
+        .join(items, on="item_id")
+        .select(pl.col("user_id").rank("dense").alias("row") - 1, "column")
+    )
+    users_by_items = csr_array(
+        (np.ones(len(cells)), (cells["row"].to_numpy(), cells["column"].to_numpy())),
+        shape=(cells["row"].max() + 1, len(items)),
+    )
+    # Ridge regression of each item on all others, solved for every item at once.
+    co_occurrence = (users_by_items.T @ users_by_items).toarray()
+    inverse = np.linalg.inv(co_occurrence + regularization * np.eye(len(items)))
+    weights = -inverse / np.diag(inverse)
+    np.fill_diagonal(weights, 0)
+    return weights
 
 
 def affinity_correlation(

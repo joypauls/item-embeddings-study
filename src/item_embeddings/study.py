@@ -30,6 +30,8 @@ def run_study(
     n_held_out: int = 1,
     evaluate_on: Literal["validation", "test"] = "test",
     max_users: int | None = 5_000,
+    ease_max_items: int = 10_000,
+    ease_regularization: float = 250.0,
     output_dir: Path = Path("outputs"),
 ) -> pl.DataFrame:
     """Train each model with each seed, print a summary, and save the results as JSON.
@@ -40,6 +42,10 @@ def run_study(
 
     `n_held_out` is the number of baskets, or of events if there are no baskets, held out
     per user for each of validation and test.
+
+    The EASE baseline inverts an item-by-item matrix, so it is skipped if there are more
+    than `ease_max_items` items. Set that to 0 to always skip it. The best
+    `ease_regularization` depends on the data, so tune it before relying on EASE.
 
     Returns one row per measurement: model, seed, metric, value.
     """
@@ -83,6 +89,11 @@ def run_study(
         "user frequency": ev.frequency_scores(data.train_counts, data.popularity),
         "random": np.random.default_rng(0).random(data.held_out.shape),
     }
+    run_ease = len(data.item_ids) <= ease_max_items
+    if run_ease:
+        print("Fitting the EASE baseline...", file=sys.stderr, flush=True)
+        weights = ev.ease_weights(train, data.item_ids, ease_regularization)
+        baselines["ease"] = data.seen @ weights
     for baseline, scores in baselines.items():
         record(baseline, None, _retrieval_metrics(scores, data, k))
 
@@ -103,6 +114,10 @@ def run_study(
         ),
         "Seeds": ", ".join(map(str, seeds)),
     }
+    if not run_ease:
+        facts["Skipped"] = (
+            f"EASE baseline, {len(data.item_ids):,} items is over ease_max_items={ease_max_items:,}"
+        )
     _print_report(name, facts, results, list(models), list(baselines), k)
 
     output_dir.mkdir(parents=True, exist_ok=True)

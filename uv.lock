@@ -179,6 +179,7 @@ dependencies = [
     { name = "gensim" },
     { name = "numpy" },
     { name = "polars" },
+    { name = "scipy" },
     { name = "torch" },
 ]
 
@@ -195,6 +196,7 @@ requires-dist = [
     { name = "gensim", specifier = ">=4.4.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "polars", specifier = ">=2.2.0" },
+    { name = "scipy", specifier = ">=1.18.1" },
     { name = "torch", specifier = ">=2.16.0" },
 ]
 

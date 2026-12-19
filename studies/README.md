@@ -25,7 +25,13 @@ If users never repeat an item, as in MovieLens, there are no "seen" results. Rea
 that case, because "all" spends top-k places on items the user already has.
 
 The baselines rank by overall popularity, by the user's own past counts (ties broken by
-popularity), and at random.
+popularity), and at random. The fourth, EASE, is a linear recommender that is simple but
+hard to beat. It produces no embeddings, so it only appears in this table. If it wins by a
+lot and you only need recommendations, you may not need embeddings.
+
+EASE gets slow and memory-hungry with many items, so it is skipped above
+`ease_max_items` (10,000 by default), and the report says so. Its one setting is
+`ease_regularization`, which is worth tuning on your data.
 
 ## Embedding quality and cost
 

@@ -5,12 +5,28 @@ Embeddings are a frame with one row per item, sorted by `item_id`, and the colum
 
 A model may add a `bias` column (Float32): a score per item, such as its popularity, to add
 to the dot product when ranking items for a user. It plays no part in item similarity.
+
+Models that learn their own user representations return `UserAndItemEmbeddings` instead.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
+
+
+@dataclass(frozen=True)
+class UserAndItemEmbeddings:
+    """Item embeddings plus a learned vector per user, for models that have a user encoder.
+
+    Studies then score items for a user by dot product with the user's vector, instead of
+    with the mean of their items' vectors.
+    """
+
+    items: pl.DataFrame
+    users: pl.DataFrame
+    """user_id and embedding (fixed-size Float32 array), one row per training user."""
 
 
 def embedding_frame(

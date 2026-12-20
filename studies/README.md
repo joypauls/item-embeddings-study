@@ -7,11 +7,12 @@ overlap and time. Values for every seed, and all model settings, are saved to `o
 ## Held-out retrieval
 
 Each user is represented by the mean of the unit-length vectors of their training items,
-and items are ranked by dot product with it, plus the item's bias if the model returns one
-(only `TwoTower` does). The items in the user's latest basket are
-the right answers, or their latest event if the data has no baskets. `n_held_out` sets how
-many to use. With `evaluate_on="validation"` it is the ones just before those instead: use
-that while tuning, and keep `test` for final comparisons.
+and items are ranked by dot product with it, plus the item's bias if the model returns
+one. Models with their own user encoder, such as `SASRec`, provide each user's vector
+instead. The items in the user's latest basket are the right answers, or their latest
+event if the data has no baskets. `n_held_out` sets how many to use. With
+`evaluate_on="validation"` it is the ones just before those instead: use that while
+tuning, and keep `test` for final comparisons.
 
 - **recall**: share of the right answers that appear in the top k
 - **ndcg**: the same idea, with more credit for higher positions

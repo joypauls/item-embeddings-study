@@ -10,16 +10,19 @@ from typing import Protocol
 
 import polars as pl
 
+from item_embeddings.embeddings import UserAndItemEmbeddings
+
 
 class EmbeddingModel(Protocol):
     @property
     def seed(self) -> int: ...
 
-    def fit(self, events: pl.DataFrame) -> pl.DataFrame:
+    def fit(self, events: pl.DataFrame) -> pl.DataFrame | UserAndItemEmbeddings:
         """Train on `events` and return an embeddings frame (see `embeddings`).
 
         `events` has the columns described in `data.Dataset`, already split and with rare
         items removed. Return one embedding for every item in it, and optionally a bias.
-        The same events and settings must give the same result.
+        The same events and settings must give the same result. A model that learns user
+        vectors returns them together with the item embeddings in `UserAndItemEmbeddings`.
         """
         ...

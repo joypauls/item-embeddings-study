@@ -25,6 +25,7 @@ from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
+from item_embeddings.models.sasrec import SASRec
 from item_embeddings.models.two_tower import TwoTower
 from item_embeddings.study import run_study
 
@@ -89,6 +90,7 @@ if __name__ == "__main__":
         "gensim": GensimItem2Vec(sequences="histories", window=5),
         "enhanced": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
+        "sasrec": SASRec(),
     }
     run_study(
         "Amazon Video Games",

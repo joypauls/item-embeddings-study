@@ -4,8 +4,8 @@ A starting point for learning item embeddings from user behavior: vectors that p
 items close together when the same users interact with them. Fork it, point it at your own
 data, and try your own variations.
 
-It includes readable PyTorch implementations of Item2Vec, an enhanced variant, and a
-two-tower model, with Gensim's Item2Vec as a benchmark, a synthetic dataset, and a way to
+It includes readable PyTorch implementations of Item2Vec, an enhanced variant, a two-tower
+model, and SASRec, with Gensim's Item2Vec as a benchmark, a synthetic dataset, and a way to
 compare models. It is **not production code**: it favors clarity over speed and scale, and
 runs in memory on one machine.
 
@@ -20,7 +20,11 @@ uv run python studies/item2vec_baseline.py
 ```
 
 This trains the models on synthetic data and prints a comparison. Add `--detailed` to any
-study (or `ARGS=--detailed` to a `make` target) for more measures of embedding quality. Three studies download real
+study (or `ARGS=--detailed` to a `make` target) for more measures of embedding quality.
+
+Studies cache each model's trained embeddings in `outputs/cache/`, so rerunning a study only
+retrains models whose settings, training data, or source file changed. That makes it quick
+to work on one model and compare it with the rest. Delete the folder to retrain everything. Three studies download real
 data: [online_retail.py](studies/online_retail.py) (orders with baskets, many repeat
 purchases), [movielens.py](studies/movielens.py) (ratings), and
 [amazon_video_games.py](studies/amazon_video_games.py) (reviews, no repeats).
@@ -64,6 +68,7 @@ The other models take the same `sequences` option but have no window:
 | [`Item2Vec`](src/item_embeddings/models/item2vec.py)                  | The canonical version: skip-gram with negative sampling                                           |
 | [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling           |
 | [`TwoTower`](src/item_embeddings/models/two_tower.py)                 | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
+| [`SASRec`](src/item_embeddings/models/sasrec.py) | Like two-tower, but a small transformer reads the user's recent items in order |
 | [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |
 
 Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)
@@ -81,7 +86,8 @@ Then copy the study closest to your data, [online_retail.py](studies/online_reta
    follows the interface.
 
 The interface is small: a frozen dataclass holding the settings, including `seed`, with a
-`fit(events)` method that returns one embedding per item. It is defined in
+`fit(events)` method that returns one embedding per item. A model with its own user encoder,
+like SASRec, returns user vectors too, in `UserAndItemEmbeddings`. It is defined in
 [models/\_\_init\_\_.py](src/item_embeddings/models/__init__.py). You can also use a model
 directly:
 

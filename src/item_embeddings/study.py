@@ -1,6 +1,9 @@
 """Compare models on one dataset and print the results."""
 
+import hashlib
+import inspect
 import json
+import shutil
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -11,9 +14,10 @@ from typing import Literal
 import numpy as np
 import polars as pl
 
+from item_embeddings import data as data_module
 from item_embeddings import evaluation as ev
 from item_embeddings.data import Dataset, filter_rare_items, split_by_user
-from item_embeddings.embeddings import normalized_vectors
+from item_embeddings.embeddings import UserAndItemEmbeddings, normalized_vectors
 from item_embeddings.models import EmbeddingModel
 
 SCOPES = ("all", "seen", "new")
@@ -33,6 +37,7 @@ def run_study(
     ease_max_items: int = 10_000,
     ease_regularization: float = 250.0,
     output_dir: Path = Path("outputs"),
+    cache_dir: Path | None = Path("outputs/cache"),
     detailed: bool = False,
 ) -> pl.DataFrame:
     """Train each model with each seed, print a summary, and save the results as JSON.
@@ -47,6 +52,11 @@ def run_study(
     The EASE baseline inverts an item-by-item matrix, so it is skipped if there are more
     than `ease_max_items` items. Set that to 0 to always skip it. The best
     `ease_regularization` depends on the data, so tune it before relying on EASE.
+
+    Trained embeddings are cached in `cache_dir` and reused when nothing that determines
+    them has changed: the model's settings and seed, the training data, and the source code
+    of the model's module and of `data.py`. Changes elsewhere, such as in libraries the model
+    imports, are not detected: delete the folder, or pass `cache_dir=None`, to retrain.
 
     With `detailed`, it also measures and prints results by item popularity, what linear
     probes can read from the embeddings, and the shape of the embedding space.
@@ -68,18 +78,29 @@ def run_study(
 
     groups = ev.popularity_groups(data.popularity)
     reference_neighbors: dict[int, np.ndarray] = {}
+    reused: list[str] = []
     for model_name, model in models.items():
         for seed in seeds:
-            print(f"Training {model_name}, seed {seed}...", file=sys.stderr, flush=True)
-            start = time.perf_counter()
-            embeddings = replace(model, seed=seed).fit(train)
-            seconds = time.perf_counter() - start
+            embeddings, users, seconds, cached = _fit(replace(model, seed=seed), train, cache_dir)
+            print(
+                f"{'Reusing' if cached else 'Trained'} {model_name}, seed {seed}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if cached and model_name not in reused:
+                reused.append(model_name)
             if not embeddings["item_id"].equals(data.item_ids):
                 raise ValueError(f"{model_name} must return every training item, sorted by ID")
 
             vectors = normalized_vectors(embeddings)
             neighbors = ev.top_neighbors(vectors, k)
-            scores = ev.embedding_scores(data.train_counts, vectors)
+            if users is None:
+                scores = ev.embedding_scores(data.train_counts, vectors)
+            else:
+                user_vectors = _lookup(users, data.user_ids, "embedding")
+                if np.isnan(user_vectors).any():
+                    raise ValueError(f"{model_name} must return a vector for every user")
+                scores = user_vectors @ vectors.T
             record(model_name, seed, {"train seconds": seconds})
             ranking = scores
             if "bias" in embeddings.columns:
@@ -127,6 +148,8 @@ def run_study(
         ),
         "Seeds": ", ".join(map(str, seeds)),
     }
+    if reused:
+        facts["Reused"] = f"cached embeddings for {', '.join(reused)}"
     if not run_ease:
         facts["Skipped"] = (
             f"EASE baseline, {len(data.item_ids):,} items is over ease_max_items={ease_max_items:,}"
@@ -164,6 +187,50 @@ def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> di
             metrics[f"recall {scope}"] = recall.mean()
             metrics[f"ndcg {scope}"] = ndcg.mean()
     return metrics
+
+
+def _fit(
+    model: EmbeddingModel, train: pl.DataFrame, cache_dir: Path | None
+) -> tuple[pl.DataFrame, pl.DataFrame | None, float, bool]:
+    """Train `model`, or load what it produced before. Returns item embeddings, user
+    vectors or None, training seconds, and whether the result came from the cache."""
+    folder = None
+    if cache_dir is not None:
+        digest = hashlib.sha256(repr(model).encode())
+        for module in (sys.modules[type(model).__module__], data_module):
+            digest.update(inspect.getsource(module).encode())
+        digest.update(train.hash_rows(seed=0).to_numpy().tobytes())
+        folder = cache_dir / f"{type(model).__name__}-{digest.hexdigest()[:16]}"
+        if (folder / "items.parquet").exists():
+            users = folder / "users.parquet"
+            return (
+                pl.read_parquet(folder / "items.parquet"),
+                pl.read_parquet(users) if users.exists() else None,
+                json.loads((folder / "info.json").read_text())["train seconds"],
+                True,
+            )
+
+    start = time.perf_counter()
+    output = model.fit(train)
+    seconds = time.perf_counter() - start
+    items, users = (
+        (output.items, output.users)
+        if isinstance(output, UserAndItemEmbeddings)
+        else (output, None)
+    )
+    if folder is not None:
+        # Write to a temporary folder first, so that an interrupted run leaves no half entry.
+        partial = folder.with_suffix(".partial")
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.mkdir(parents=True)
+        items.write_parquet(partial / "items.parquet")
+        if users is not None:
+            users.write_parquet(partial / "users.parquet")
+        info = {"model": repr(model), "train seconds": seconds}
+        (partial / "info.json").write_text(json.dumps(info, indent=2) + "\n")
+        shutil.rmtree(folder, ignore_errors=True)
+        partial.rename(folder)
+    return items, users, seconds, False
 
 
 def _group_recall(

@@ -1,4 +1,4 @@
-.PHONY: setup test lint format study movielens
+.PHONY: setup test lint format study movielens retail
 
 setup:
 	uv sync
@@ -19,3 +19,6 @@ study:
 
 movielens:
 	uv run python studies/movielens.py
+
+retail:
+	uv run python studies/online_retail.py

@@ -19,8 +19,9 @@ uv sync
 uv run python studies/item2vec_baseline.py
 ```
 
-This trains the models on synthetic data and prints a comparison. For real data, try
-[studies/movielens.py](studies/movielens.py), which downloads MovieLens 100K.
+This trains the models on synthetic data and prints a comparison. Two studies download real
+data: [studies/online_retail.py](studies/online_retail.py) (orders, with baskets) and
+[studies/movielens.py](studies/movielens.py) (ratings, without).
 [studies/README.md](studies/README.md) explains how to read it.
 
 ## Use your own data
@@ -63,7 +64,7 @@ The other models take the same `sequences` option but have no window:
 | [`TwoTower`](src/item_embeddings/models/two_tower.py) | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
 | [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py) | Gensim's Item2Vec, as a benchmark |
 
-Then copy the study closest to your data, [item2vec_baseline.py](studies/item2vec_baseline.py)
+Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)
 (with baskets) or [movielens.py](studies/movielens.py) (without), and replace its
 `load_data`. Metrics that need information you don't have are left out. Expect to revisit
 `window`, `min_item_count`, `embedding_dim`, `epochs`, and `batch_size` for your data.

@@ -16,7 +16,9 @@ Add new entries at the bottom of the log, and update "The picture so far" when a
 | Item2Vec (PyTorch and Gensim) | Similar-item lookups; rare items get vectors as good as popular ones | Recommendation; it scores below models that account for popularity |
 | Enhanced Item2Vec | Cleaner similarity than plain Item2Vec, and a more spread-out space | Still behind the recommendation-focused models |
 | Two-tower | Recommending items a user hasn't seen, especially popular ones | Rare items; popularity leaks into the vectors despite the separate bias |
+| Recent two-tower | Matches SASRec on new items for a fraction of the cost, and keeps good item vectors | Suggests things the user already has when the data has no repeats |
 | SASRec | Using what the user did most recently; best when order matters | Item-to-item similarity, cost to train, needs plenty of training steps |
+| LightGCN | The flattest performance across popular and rare items | Recommendation overall (at our first settings), slow on large graphs |
 | EASE (baseline) | A very strong recommender for little effort | It isn't an embedding, and it doesn't scale past roughly 10,000 items |
 
 What has held across datasets:
@@ -24,20 +26,45 @@ What has held across datasets:
 - **Check your models against the simple baselines.** Popularity, "what the user bought
   before" and EASE are hard to beat. Item2Vec often scores near popularity on recommendation.
 - **Similarity and recommendation are different skills.** The Item2Vec family makes the best
-  neighbor lists, while two-tower, SASRec and EASE recommend better. A model that's great at
+  neighbor lists, while two-tower, its recent variant, SASRec and EASE recommend better. A model that's great at
   one is often average at the other.
 - **Popularity explains most of the gap.** Two-tower and EASE win mostly on popular items. The
-  Item2Vec family performs about the same across popular and rare items, so it can be the better
-  choice when the catalog's long tail matters.
+  Item2Vec family and LightGCN perform about the same across popular and rare items, so they
+  can be the better choice when the catalog's long tail matters.
 - **The shape of the space differs a lot.** Item2Vec and Gensim vectors crowd into a narrow cone,
   pointing in similar directions. Enhanced Item2Vec and two-tower spread out. This matters if
   you use the vectors for anything other than ranking neighbors.
+- **Recency carries much of the signal when there are no baskets.** Weighting a user's latest
+  items more heavily gets most of what a transformer gets, much more cheaply.
 - **Data shape matters as much as the model.**
   - When users mostly re-buy the same things, as in Online Retail, "show them what they bought
     before" beats every model. Read the "new" columns to see whether a model finds anything
     beyond that.
   - Without baskets, as in MovieLens and Amazon, the context window over a user's history is
     the setting that matters most. Larger windows helped Item2Vec there.
+
+## Hypotheses
+
+Our guesses at where each model fits best. They're pointers to test on your own data, not
+conclusions.
+
+- **Item2Vec (or Gensim):** "more like this" features, and catalogs where rare items matter as
+  much as popular ones. Gensim is the fast default; the PyTorch version is the one to change.
+- **Enhanced Item2Vec:** the same uses, when you also feed the vectors to other models (such as
+  clustering or features for a classifier), where a spread-out space helps.
+- **Two-tower:** recommendation when the order of events doesn't mean much, as with baskets or
+  long-lived tastes, and when you want user vectors without per-user parameters.
+- **Recent two-tower:** recommendation when tastes drift or sessions matter, on a budget. Try it
+  before SASRec.
+- **SASRec:** when order really matters, such as sequels, or steps that follow each other, and
+  when knowing what not to show again matters. Worth the cost only if it beats the recent
+  two-tower on your data.
+- **LightGCN:** sparse catalogs with a long tail of rare items, if its overall accuracy can be
+  brought up. That's not yet shown.
+- **EASE:** a baseline for any catalog small enough to fit, and possibly the final answer
+  if you only need recommendations, not embeddings.
+- **User frequency:** anything with heavy repeat purchases, such as groceries or supplies. Check
+  it before building anything.
 
 ## Log
 
@@ -73,3 +100,35 @@ Open questions:
 - How much of SASRec's advantage comes from the transformer, and how much from knowing what's
   recent? Two-tower with a recency-weighted user vector could answer that.
 - None of this is tuned. Some rankings may flip with modest tuning.
+
+### 2026-12-20: recency-weighted two-tower and LightGCN
+
+We ran both on MovieLens 100K and Amazon Video Games, using common default settings with no
+tuning.
+
+- **Recent two-tower** is two-tower with one change: a user is a recency-weighted mean of
+  their latest items, and training predicts each item from the ones before it.
+  - **Recommending new items.** It matches SASRec on items the user hasn't seen and narrowly
+    beats it on Amazon, at a fraction of the training time. So most of SASRec's gain there
+    comes from recency, not from the transformer.
+  - **Where SASRec still wins.** It stays clearly ahead on MovieLens when every held-out item
+    counts. Our guess is that it learned not to suggest movies the user just watched, while
+    a mean of recent items points straight back at them.
+  - **Item vectors.** It keeps two-tower's good vectors, with the best category precision of
+    any model on both datasets.
+- **LightGCN** used the paper's setup: BPR loss, uniform negatives, three layers.
+  - **Recommendation.** It is weak, below popularity on new items on both datasets.
+  - **Rare items.** It's the flattest model across popular and rare items, and the best on rare
+    items on MovieLens. That's the long-tail behavior we hoped for, but at too high a price
+    for now.
+  - **Embedding space.** On MovieLens its space collapses to only a few effective dimensions,
+    and popularity is easy to read from its vectors.
+  - **Cost.** It's slow on Amazon, because every batch runs the whole graph.
+  - **Next.** The likely culprits are the training setup (BPR with uniform negatives tends to
+    need much more training) rather than the graph idea. Swapping in the sampled softmax
+    used by two-tower is the first thing to try during tuning.
+
+Open questions:
+
+- Does LightGCN with sampled softmax keep its long-tail strength and close the gap?
+- Does excluding items the user already has close the recent two-tower's gap to SASRec?

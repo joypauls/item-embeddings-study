@@ -5,9 +5,9 @@ items close together when the same users interact with them. Fork it, point it a
 data, and try your own variations.
 
 It includes readable PyTorch implementations of Item2Vec, an enhanced variant, a two-tower
-model, and SASRec, with Gensim's Item2Vec as a benchmark, a synthetic dataset, and a way to
-compare models. It is **not production code**: it favors clarity over speed and scale, and
-runs in memory on one machine.
+model and a recency-weighted variant, SASRec, and LightGCN, with Gensim's Item2Vec as a
+benchmark, a synthetic dataset, and a way to compare models. It is **not production code**:
+it favors clarity over speed and scale, and runs in memory on one machine.
 
 What we have learned so far about each model's strengths and weaknesses is in
 [JOURNAL.md](JOURNAL.md).
@@ -72,6 +72,8 @@ The other models take the same `sequences` option but have no window:
 | [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling           |
 | [`TwoTower`](src/item_embeddings/models/two_tower.py)                 | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
 | [`SASRec`](src/item_embeddings/models/sasrec.py) | Like two-tower, but a small transformer reads the user's recent items in order |
+| [`RecentTwoTower`](src/item_embeddings/models/recent_two_tower.py) | Two-tower whose user is a recency-weighted mean of their last items, trained to predict the next one |
+| [`LightGCN`](src/item_embeddings/models/lightgcn.py) | Smooths user and item vectors over the user-item graph; trained with BPR |
 | [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |
 
 Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)

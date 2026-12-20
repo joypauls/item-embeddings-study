@@ -2,6 +2,13 @@
 
 Run with: uv run python studies/online_retail.py
 Add --detailed for more measures of embedding quality.
+Add --rollup to merge variants of a product (85123A, 85123B) into one item.
+
+Stock codes start with five digits for the product, and a letter suffix marks a variant,
+usually a color or design. Without --rollup, the item category is that five-digit product,
+so "category prec" is the share of neighbors that are variants of the same product: the
+clearest substitutes in this data. Baskets give "co-bought prec", the share of neighbors
+bought together with the item in held-out orders: complements.
 
 Two years of orders from a UK online gift shop, mostly to retailers. Each invoice is a
 basket. The first run downloads the data (45 MB) to `data/`. Source: Chen, D. (2012).
@@ -25,7 +32,6 @@ from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
-from item_embeddings.models.lightgcn import LightGCN
 from item_embeddings.models.pure_svd import PureSVD
 from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
@@ -49,8 +55,9 @@ def download() -> None:
     partial.rename(ARCHIVE)
 
 
-def load_data() -> tuple[Dataset, dict[str, str]]:
-    """Return the dataset and a description for each item ID."""
+def load_data(rollup: bool = False) -> tuple[Dataset, dict[str, str]]:
+    """Return the dataset and a description for each item ID. With `rollup`, an item is a
+    product, with all its variants merged."""
     download()
     workbook = zipfile.ZipFile(ARCHIVE).read("online_retail_II.xlsx")
     # One sheet per year. Read IDs as text: "C" marks a cancelled invoice.
@@ -68,27 +75,34 @@ def load_data() -> tuple[Dataset, dict[str, str]]:
         # Products have five-digit codes. Others are postage, fees, discounts, and so on.
         pl.col("StockCode").str.contains(r"^\d{5}"),
     )
+    product = pl.col("StockCode").str.slice(0, 5)
+    rows = rows.with_columns(item_id=product if rollup else pl.col("StockCode"))
     events = rows.select(
+        "item_id",
         user_id="Customer ID",
-        item_id="StockCode",
         timestamp="InvoiceDate",
         basket_id="Invoice",
     ).unique(["basket_id", "item_id"], keep="first", maintain_order=True)
 
     # Descriptions vary slightly between orders, so use each item's most common one.
     descriptions = (
-        rows.group_by("StockCode", "Description")
+        rows.group_by("item_id", "Description")
         .len()
         .sort("len", descending=True)
-        .unique("StockCode", keep="first")
+        .unique("item_id", keep="first")
     )
-    return Dataset(events), dict(descriptions.select("StockCode", "Description").iter_rows())
+    items = None
+    if not rollup:
+        items = rows.select("item_id", category=product).unique("item_id")
+    return Dataset(events, items), dict(descriptions.select("item_id", "Description").iter_rows())
 
 
 if __name__ == "__main__":
-    dataset, descriptions = load_data()
+    rollup = "--rollup" in sys.argv
+    dataset, descriptions = load_data(rollup)
     # The canonical Item2Vec is left out: with baskets of 20 or more items, it builds tens of
     # millions of pairs and would take far longer than the rest. Gensim trains the same way.
+    # LightGCN is left out: it is slow and did not earn its place elsewhere (see JOURNAL.md).
     models = {
         "gensim baskets": GensimItem2Vec(sequences="baskets"),
         "gensim histories": GensimItem2Vec(sequences="histories", window=20),
@@ -99,10 +113,9 @@ if __name__ == "__main__":
         "ials": IALS(),
         "sasrec": SASRec(),
         "recent two tower": RecentTwoTower(),
-        "lightgcn": LightGCN(),
     }
     run_study(
-        "Online Retail II",
+        "Online Retail II" + (" (rolled up)" if rollup else ""),
         dataset,
         models,
         seeds=[0],

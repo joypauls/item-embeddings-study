@@ -110,6 +110,9 @@ def run_study(
                 record(model_name, seed, _group_recall(ranking, data, groups, k))
                 record(model_name, seed, _structure_metrics(dataset, data, vectors, neighbors))
             record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
+            if "basket_id" in held_out.columns:
+                co_bought = ev.co_bought_precision(neighbors, data.item_ids, held_out)
+                record(model_name, seed, {"co-bought precision": co_bought})
             if seed in reference_neighbors:
                 overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)
                 record(model_name, seed, {"neighbor overlap": overlap})
@@ -342,9 +345,16 @@ def _print_report(
     retrieval = {f"{m} {scope}": f"{m} {scope}" for m in ("recall", "ndcg") for scope in SCOPES}
     table(f"Held-out retrieval @{k}", retrieval, [*models, *baselines])
 
-    quality = ("category precision", "item similarity", "user affinity", "neighbor overlap")
+    quality = (
+        "category precision",
+        "co-bought precision",
+        "item similarity",
+        "user affinity",
+        "neighbor overlap",
+    )
     short = {
         "category precision": "category prec",
+        "co-bought precision": "co-bought prec",
         "neighbor overlap": f"overlap {models[0]}",
         "train seconds": "seconds",
     }

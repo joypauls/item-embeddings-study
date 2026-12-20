@@ -74,18 +74,25 @@ def load_data(category: str) -> tuple[Dataset, dict[str, str]]:
     )
 
     # The metadata has many nested fields, so read only the ones needed, line by line.
-    groups, titles = {}, {}
+    groups, subgroups, brands, titles = {}, {}, {}, {}
     with gzip.open(download(f"raw/meta_categories/meta_{category}.jsonl.gz"), "rt") as lines:
         for line in lines:
             item = json.loads(line)
             categories = item.get("categories") or []
             # Categories look like ["Video Games", "PC", "Games"]: use the second.
             groups[item["parent_asin"]] = categories[1] if len(categories) > 1 else "Unknown"
+            subgroups[item["parent_asin"]] = " > ".join(categories[1:3]) or "Unknown"
             titles[item["parent_asin"]] = item.get("title") or item["parent_asin"]
+            brands[item["parent_asin"]] = item.get("store") or "Unknown"
 
     item_ids = events["item_id"].unique()
     items = pl.DataFrame(
-        {"item_id": item_ids, "category": [groups.get(i, "Unknown") for i in item_ids]}
+        {
+            "item_id": item_ids,
+            "category": [groups.get(i, "Unknown") for i in item_ids],
+            "subcategory": [subgroups.get(i, "Unknown") for i in item_ids],
+            "brand": [brands.get(i, "Unknown") for i in item_ids],
+        }
     )
     return Dataset(events, items), titles
 

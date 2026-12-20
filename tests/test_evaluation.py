@@ -123,3 +123,11 @@ def test_held_out_events_do_not_leak_into_training_inputs() -> None:
     np.testing.assert_array_equal(original_data.popularity, altered_data.popularity)
     np.testing.assert_array_equal(original_data.train_counts, altered_data.train_counts)
     assert not np.array_equal(original_data.held_out, altered_data.held_out)
+
+
+def test_co_bought_precision() -> None:
+    item_ids = pl.Series("item_id", ["a", "b", "c", "d"])
+    baskets = pl.DataFrame({"basket_id": [1, 1, 2, 2], "item_id": ["a", "b", "c", "x"]})
+    # a and b were bought together; c only with an unknown item, d never.
+    neighbors = np.array([[1], [2], [0], [0]])
+    assert ev.co_bought_precision(neighbors, item_ids, baskets) == 0.5

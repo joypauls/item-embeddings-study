@@ -85,6 +85,29 @@ def category_precision(neighbors: np.ndarray, categories: np.ndarray) -> float:
     return float((categories[neighbors] == categories[:, None]).mean())
 
 
+def co_bought_precision(neighbors: np.ndarray, item_ids: pl.Series, baskets: pl.DataFrame) -> float:
+    """Share of neighbors bought in the same basket as their item, in `baskets`.
+
+    `baskets` has item_id and basket_id, typically the held-out ones. Only items bought
+    with at least one other known item count, since the rest cannot score.
+    """
+    index = pl.DataFrame({"item_id": item_ids, "row": np.arange(len(item_ids))})
+    known = baskets.join(index, on="item_id").unique(["basket_id", "row"])
+    basket_codes = known["basket_id"].rank("dense").to_numpy() - 1
+    membership = csr_array(
+        (np.ones(len(known)), (basket_codes, known["row"].to_numpy())),
+        shape=(int(basket_codes.max()) + 1 if len(known) else 0, len(item_ids)),
+    )
+    together = (membership.T @ membership).tolil()
+    together.setdiag(0)
+    together = together.tocsr()
+    together.eliminate_zeros()
+    has_partner = np.diff(together.indptr) > 0
+    rows = np.repeat(np.arange(len(item_ids)), neighbors.shape[1])
+    hits = np.asarray(together[rows, neighbors.ravel()]).reshape(neighbors.shape) > 0
+    return float(hits[has_partner].mean())
+
+
 def neighbor_overlap(a: np.ndarray, b: np.ndarray) -> float:
     """Mean share of each item's neighbors that two models have in common."""
     k = a.shape[1]

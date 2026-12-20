@@ -19,9 +19,10 @@ uv sync
 uv run python studies/item2vec_baseline.py
 ```
 
-This trains the models on synthetic data and prints a comparison. Two studies download real
-data: [studies/online_retail.py](studies/online_retail.py) (orders, with baskets) and
-[studies/movielens.py](studies/movielens.py) (ratings, without).
+This trains the models on synthetic data and prints a comparison. Three studies download real
+data: [online_retail.py](studies/online_retail.py) (orders with baskets, many repeat
+purchases), [movielens.py](studies/movielens.py) (ratings), and
+[amazon_video_games.py](studies/amazon_video_games.py) (reviews, no repeats).
 [studies/README.md](studies/README.md) explains how to read it.
 
 ## Use your own data
@@ -50,19 +51,19 @@ dataset = Dataset(events)
 
 Item2Vec can learn from two kinds of context, and you choose one:
 
-| | Context of an item | Use when |
-|---|---|---|
-| `Item2Vec(sequences="baskets")` | All other items in its basket | You have baskets of two or more items |
+|                                             | Context of an item                                    | Use when                               |
+| ------------------------------------------- | ----------------------------------------------------- | -------------------------------------- |
+| `Item2Vec(sequences="baskets")`             | All other items in its basket                         | You have baskets of two or more items  |
 | `Item2Vec(sequences="histories", window=5)` | The 5 items before and after it in the user's history | You have no baskets, or they are small |
 
 The other models take the same `sequences` option but have no window:
 
-| Model | What it is |
-|---|---|
-| [`Item2Vec`](src/item_embeddings/models/item2vec.py) | The canonical version: skip-gram with negative sampling |
-| [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling |
-| [`TwoTower`](src/item_embeddings/models/two_tower.py) | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
-| [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py) | Gensim's Item2Vec, as a benchmark |
+| Model                                                                 | What it is                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`Item2Vec`](src/item_embeddings/models/item2vec.py)                  | The canonical version: skip-gram with negative sampling                                           |
+| [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling           |
+| [`TwoTower`](src/item_embeddings/models/two_tower.py)                 | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
+| [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |
 
 Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)
 (with baskets) or [movielens.py](studies/movielens.py) (without), and replace its
@@ -116,5 +117,5 @@ uv run ruff check --fix
 uv run ruff format
 ```
 
-Python is pinned to 3.13 because Gensim 4.4 does not build on 3.14. If you remove the
+Note: Python is pinned to 3.13 because Gensim 4.4 does not build on 3.14. If you remove the
 Gensim model, you can lift that limit.

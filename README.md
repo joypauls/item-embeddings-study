@@ -9,6 +9,9 @@ model, and SASRec, with Gensim's Item2Vec as a benchmark, a synthetic dataset, a
 compare models. It is **not production code**: it favors clarity over speed and scale, and
 runs in memory on one machine.
 
+What we have learned so far about each model's strengths and weaknesses is in
+[JOURNAL.md](JOURNAL.md).
+
 ## Quick start
 
 Requires [uv](https://docs.astral.sh/uv/), which installs the right Python version if

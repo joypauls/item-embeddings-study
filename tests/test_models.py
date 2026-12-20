@@ -12,6 +12,8 @@ from item_embeddings.models import EmbeddingModel
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
+from item_embeddings.models.lightgcn import LightGCN
+from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
 from item_embeddings.models.two_tower import TwoTower
 from item_embeddings.synthetic import SyntheticConfig, generate
@@ -22,7 +24,9 @@ MODELS = [
     EnhancedItem2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
     EnhancedItem2Vec(embedding_dim=8, epochs=1, sequences="histories"),
     TwoTower(embedding_dim=8, epochs=1),
-    SASRec(embedding_dim=8, epochs=1),
+    SASRec(embedding_dim=8, epochs=1, min_steps=5),
+    RecentTwoTower(embedding_dim=8, epochs=1),
+    LightGCN(embedding_dim=8, epochs=1),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),
 ]

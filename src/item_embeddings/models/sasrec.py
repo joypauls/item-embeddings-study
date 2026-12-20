@@ -8,9 +8,11 @@ transformer reads them in order, so it can learn which past items and how recent
 Because the user encoder is learned, `fit` returns a vector for every training user as well
 as the item embeddings. A user's vector comes from their last `max_length` training items.
 
-Training predicts every item in a history from the items before it. Long histories are cut
-into random windows of up to `max_length` items, about one per `max_length` events, each
-epoch. Positions count back from the most recent item, so "last" always means the same.
+Training predicts every item in a history from the items before it. Each step takes random
+windows of up to `max_length` items from random users, with longer histories picked more
+often. Training runs for `epochs` passes over the windows, but never fewer than `min_steps`
+steps: small datasets otherwise get too few updates and the model only learns popularity.
+Positions count back from the most recent item, so "last" always means the same.
 """
 
 from collections import Counter
@@ -43,10 +45,13 @@ class SASRec:
     """Negatives per batch, shared by all of its predictions."""
 
     epochs: int = 30
+    """Passes over the training windows, about one window per `max_length` events."""
+    min_steps: int = 10_000
+    """Fewest optimizer steps, whatever the size of the data."""
     batch_size: int = 64
-    """Histories per batch."""
+    """Windows per step."""
     learning_rate: float = 0.003
-    """Initial learning rate for Adam. It decays linearly to 1% of this."""
+    """Initial learning rate for Adam. It decays linearly to 1% of this over training."""
     device: str = "cpu"
     seed: int = 0
 
@@ -126,22 +131,29 @@ class SASRecNetwork(nn.Module):
         return F.normalize(self.items(items), dim=-1), self.bias[items]
 
 
-def training_windows(
-    histories: list[list[int]], max_length: int, generator: torch.Generator
-) -> list[list[int]]:
-    """Cut random windows of up to `max_length + 1` items from each history.
+class WindowSampler:
+    """Samples windows of consecutive items from histories, for next-item prediction."""
 
-    A window predicts its items 2 to n from the items before them, so it needs at least two
-    items. Each history gives about one window per `max_length` items.
-    """
-    windows = []
-    for history in histories:
-        if len(history) < 2:
-            continue
-        for _ in range(-(-(len(history) - 1) // max_length)):  # Ceiling division.
+    def __init__(self, histories: list[list[int]], max_length: int) -> None:
+        # A window predicts its items 2 to n from the items before them, so it needs two.
+        self.histories = [history for history in histories if len(history) > 1]
+        if not self.histories:
+            raise ValueError("no training examples: every history has a single item")
+        self.max_length = max_length
+        # Longer histories are picked more often: about once per `max_length` predictions.
+        lengths = torch.tensor([len(history) - 1 for history in self.histories])
+        self.weights = (lengths + max_length - 1).div(max_length, rounding_mode="floor").double()
+        self.n_windows = int(self.weights.sum())
+
+    def sample(self, n: int, generator: torch.Generator) -> list[list[int]]:
+        """Return `n` windows of 2 to `max_length + 1` items."""
+        picks = torch.multinomial(self.weights, n, replacement=True, generator=generator)
+        windows = []
+        for pick in picks.tolist():
+            history = self.histories[pick]
             end = int(torch.randint(2, len(history) + 1, (1,), generator=generator))
-            windows.append(history[max(0, end - max_length - 1) : end])
-    return windows
+            windows.append(history[max(0, end - self.max_length - 1) : end])
+        return windows
 
 
 def left_pad(sequences: list[list[int]], device: torch.device) -> Tensor:
@@ -173,11 +185,14 @@ def train(
     settings: SASRec,
     generator: torch.Generator,
 ) -> list[float]:
-    """Train `network` in place and return the mean loss per prediction for each epoch."""
+    """Train `network` in place. Returns the mean loss per prediction for each tenth of
+    training."""
     device = next(network.parameters()).device
     optimizer = torch.optim.Adam(network.parameters(), lr=settings.learning_rate)
+    windows = WindowSampler(histories, settings.max_length)
+    n_steps = max(settings.min_steps, settings.epochs * windows.n_windows // settings.batch_size)
     scheduler = torch.optim.lr_scheduler.LinearLR(
-        optimizer, start_factor=1.0, end_factor=0.01, total_iters=settings.epochs
+        optimizer, start_factor=1.0, end_factor=0.01, total_iters=n_steps
     )
     # Draw negatives by the square root of popularity, to see both common and rare items.
     sampling = item_counts.double().sqrt()
@@ -186,42 +201,39 @@ def train(
     log_expected = (sampling * settings.n_negatives).log().float().to(device)
 
     network.train()
-    epoch_losses = []
-    for _ in range(settings.epochs):
-        windows = training_windows(histories, settings.max_length, generator)
-        total_loss, n_predictions = torch.zeros((), device=device), 0
-        for batch in torch.randperm(len(windows), generator=generator).split(settings.batch_size):
-            sequences = left_pad([windows[i] for i in batch], device)
-            inputs, targets = sequences[:, :-1], sequences[:, 1:]
-            predicts = targets != PADDING
-            users = network(inputs)[predicts]
-            targets = targets[predicts]
-            # Sample indices 0 to n_items - 1, then shift past the padding index.
-            negatives = (
-                torch.multinomial(
-                    sampling, settings.n_negatives, replacement=True, generator=generator
-                )
-                + 1
-            ).to(device)
+    losses, total_loss, n_predictions = [], torch.zeros((), device=device), 0
+    for step in range(n_steps):
+        sequences = left_pad(windows.sample(settings.batch_size, generator), device)
+        inputs, targets = sequences[:, :-1], sequences[:, 1:]
+        predicts = targets != PADDING
+        users = network(inputs)[predicts]
+        targets = targets[predicts]
+        # Sample indices 0 to n_items - 1, then shift past the padding index.
+        negatives = (
+            torch.multinomial(sampling, settings.n_negatives, replacement=True, generator=generator)
+            + 1
+        ).to(device)
 
-            target_vectors, target_bias = network.item_vectors(targets)
-            negative_vectors, negative_bias = network.item_vectors(negatives)
-            positive_logits = (users * target_vectors).sum(dim=-1) / settings.temperature
-            negative_logits = users @ negative_vectors.T / settings.temperature
-            loss = sampled_softmax_loss(
-                positive_logits + target_bias,
-                negative_logits + negative_bias - log_expected[negatives - 1],
-                negatives != targets.unsqueeze(1),
-            )
+        target_vectors, target_bias = network.item_vectors(targets)
+        negative_vectors, negative_bias = network.item_vectors(negatives)
+        positive_logits = (users * target_vectors).sum(dim=-1) / settings.temperature
+        negative_logits = users @ negative_vectors.T / settings.temperature
+        loss = sampled_softmax_loss(
+            positive_logits + target_bias,
+            negative_logits + negative_bias - log_expected[negatives - 1],
+            negatives != targets.unsqueeze(1),
+        )
 
-            optimizer.zero_grad()
-            loss.mean().backward()
-            optimizer.step()
-            total_loss += loss.detach().sum()
-            n_predictions += len(targets)
+        optimizer.zero_grad()
+        loss.mean().backward()
+        optimizer.step()
         scheduler.step()
-        epoch_losses.append(total_loss.item() / n_predictions)
-    return epoch_losses
+        total_loss += loss.detach().sum()
+        n_predictions += len(targets)
+        if (step + 1) % max(1, n_steps // 10) == 0:
+            losses.append(total_loss.item() / n_predictions)
+            total_loss, n_predictions = torch.zeros((), device=device), 0
+    return losses
 
 
 @torch.no_grad()

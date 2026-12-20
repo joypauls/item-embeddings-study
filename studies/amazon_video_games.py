@@ -1,6 +1,7 @@
 """Compare models on Amazon reviews of video games: real data with no repeat purchases.
 
 Run with: uv run python studies/amazon_video_games.py
+Add --detailed for more measures of embedding quality.
 
 A review of 4 or 5 stars counts as a positive interaction. Category is the platform, such
 as PC or PlayStation 4. The first run downloads two files (about 115 MB) to `data/`.
@@ -12,6 +13,7 @@ import gzip
 import json
 import shutil
 import ssl
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -94,6 +96,7 @@ if __name__ == "__main__":
         models,
         seeds=[0],
         min_item_count=MIN_ITEM_COUNT,
+        detailed="--detailed" in sys.argv,
     )
 
     events = filter_rare_items(dataset.events, MIN_ITEM_COUNT)

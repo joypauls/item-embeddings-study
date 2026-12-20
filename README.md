@@ -19,7 +19,8 @@ uv sync
 uv run python studies/item2vec_baseline.py
 ```
 
-This trains the models on synthetic data and prints a comparison. Three studies download real
+This trains the models on synthetic data and prints a comparison. Add `--detailed` to any
+study (or `ARGS=--detailed` to a `make` target) for more measures of embedding quality. Three studies download real
 data: [online_retail.py](studies/online_retail.py) (orders with baskets, many repeat
 purchases), [movielens.py](studies/movielens.py) (ratings), and
 [amazon_video_games.py](studies/amazon_video_games.py) (reviews, no repeats).

@@ -104,6 +104,83 @@ def similarity_correlation(item_vectors: np.ndarray, true_vectors: np.ndarray) -
     return spearman((item_vectors @ item_vectors.T)[pairs], (true_vectors @ true_vectors.T)[pairs])
 
 
+# Structure of the embedding space
+
+
+def effective_dimensions(item_vectors: np.ndarray) -> float:
+    """How many dimensions the vectors really use: the participation ratio of the variance.
+
+    It equals the number of dimensions when variance is spread evenly, and 1 when it is all
+    in one direction.
+    """
+    variances = np.linalg.eigvalsh(np.cov(item_vectors, rowvar=False))
+    return float(variances.sum() ** 2 / (variances**2).sum())
+
+
+def mean_cosine(item_vectors: np.ndarray) -> float:
+    """Mean cosine similarity between distinct items. High values mean a crowded space.
+
+    `item_vectors` must have unit length.
+    """
+    n = len(item_vectors)
+    total = item_vectors.sum(axis=0)
+    # The sum over all pairs is |sum|^2. Remove each item's similarity with itself.
+    return float((total @ total - n) / (n * (n - 1)))
+
+
+def hub_share(neighbors: np.ndarray, top_share: float = 0.01) -> float:
+    """Share of all nearest-neighbor slots taken by the most frequent 1% of items.
+
+    Without hubs this is about `top_share`. Much higher means a few items are everyone's
+    neighbors.
+    """
+    occurrences = np.sort(np.bincount(neighbors.ravel(), minlength=len(neighbors)))[::-1]
+    n_top = max(1, round(top_share * len(occurrences)))
+    return float(occurrences[:n_top].sum() / occurrences.sum())
+
+
+def popularity_groups(popularity: np.ndarray) -> np.ndarray:
+    """Label items 0 (most popular third), 1 (middle third), or 2 (least popular third)."""
+    ranks = np.empty(len(popularity), dtype=np.int64)
+    ranks[np.argsort(-popularity, kind="stable")] = np.arange(len(popularity))
+    return ranks * 3 // len(popularity)
+
+
+# Linear probes
+
+
+def probe_split(n_items: int) -> np.ndarray:
+    """A fixed random half of the items to fit probes on. The rest are for testing."""
+    return np.random.default_rng(0).permutation(n_items) < n_items // 2
+
+
+def _ridge(features: np.ndarray, targets: np.ndarray, fit: np.ndarray) -> np.ndarray:
+    """Fit ridge regression on the `fit` rows and predict all rows."""
+    features = np.column_stack([features, np.ones(len(features))])
+    gram = features[fit].T @ features[fit] + np.eye(features.shape[1])
+    return features @ np.linalg.solve(gram, features[fit].T @ targets[fit])
+
+
+def category_probe(item_vectors: np.ndarray, categories: np.ndarray) -> float:
+    """Accuracy of a linear classifier predicting category from vectors, on held-out items."""
+    labels, codes = np.unique(categories, return_inverse=True)
+    fit = probe_split(len(item_vectors))
+    predicted = _ridge(item_vectors, np.eye(len(labels))[codes], fit).argmax(axis=1)
+    return float((predicted[~fit] == codes[~fit]).mean())
+
+
+def regression_probe(item_vectors: np.ndarray, targets: np.ndarray) -> float:
+    """R² of a linear regression predicting `targets` from vectors, on held-out items.
+
+    `targets` can have several columns, and R² is then pooled over them.
+    """
+    targets = targets.reshape(len(targets), -1)
+    fit = probe_split(len(item_vectors))
+    errors = targets[~fit] - _ridge(item_vectors, targets, fit)[~fit]
+    spread = targets[~fit] - targets[~fit].mean(axis=0)
+    return float(1 - (errors**2).sum() / (spread**2).sum())
+
+
 # User representations
 
 

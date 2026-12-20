@@ -4,7 +4,10 @@
 the other models are not just compared with weak defaults.
 
 Run with: uv run python studies/all_models.py
+Add --detailed for more measures of embedding quality.
 """
+
+import sys
 
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
@@ -24,4 +27,5 @@ if __name__ == "__main__":
             "enhanced": EnhancedItem2Vec(sequences="histories"),
             "two tower": TwoTower(),
         },
+        detailed="--detailed" in sys.argv,
     )

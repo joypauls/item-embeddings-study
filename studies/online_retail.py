@@ -1,6 +1,7 @@
 """Compare models on Online Retail II, as an example of real data with baskets.
 
 Run with: uv run python studies/online_retail.py
+Add --detailed for more measures of embedding quality.
 
 Two years of orders from a UK online gift shop, mostly to retailers. Each invoice is a
 basket. The first run downloads the data (45 MB) to `data/`. Source: Chen, D. (2012).
@@ -11,6 +12,7 @@ https://doi.org/10.24432/C5CG6D, licensed under CC BY 4.0.
 import io
 import shutil
 import ssl
+import sys
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -89,7 +91,13 @@ if __name__ == "__main__":
         "enhanced histories": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
     }
-    run_study("Online Retail II", dataset, models, seeds=[0])
+    run_study(
+        "Online Retail II",
+        dataset,
+        models,
+        seeds=[0],
+        detailed="--detailed" in sys.argv,
+    )
 
     events = filter_rare_items(dataset.events, 5)
     embeddings = models["two tower"].fit(events)

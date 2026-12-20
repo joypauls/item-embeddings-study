@@ -33,6 +33,7 @@ def run_study(
     ease_max_items: int = 10_000,
     ease_regularization: float = 250.0,
     output_dir: Path = Path("outputs"),
+    detailed: bool = False,
 ) -> pl.DataFrame:
     """Train each model with each seed, print a summary, and save the results as JSON.
 
@@ -46,6 +47,9 @@ def run_study(
     The EASE baseline inverts an item-by-item matrix, so it is skipped if there are more
     than `ease_max_items` items. Set that to 0 to always skip it. The best
     `ease_regularization` depends on the data, so tune it before relying on EASE.
+
+    With `detailed`, it also measures and prints results by item popularity, what linear
+    probes can read from the embeddings, and the shape of the embedding space.
 
     Returns one row per measurement: model, seed, metric, value.
     """
@@ -62,6 +66,7 @@ def run_study(
         for metric, value in metrics.items():
             rows.append({"model": model, "seed": seed, "metric": metric, "value": float(value)})
 
+    groups = ev.popularity_groups(data.popularity)
     reference_neighbors: dict[int, np.ndarray] = {}
     for model_name, model in models.items():
         for seed in seeds:
@@ -80,6 +85,9 @@ def run_study(
             if "bias" in embeddings.columns:
                 ranking = scores + embeddings["bias"].to_numpy()
             record(model_name, seed, _retrieval_metrics(ranking, data, k))
+            if detailed:
+                record(model_name, seed, _group_recall(ranking, data, groups, k))
+                record(model_name, seed, _structure_metrics(dataset, data, vectors, neighbors))
             record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
             if seed in reference_neighbors:
                 overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)
@@ -99,6 +107,8 @@ def run_study(
         baselines["ease"] = data.seen @ weights
     for baseline, scores in baselines.items():
         record(baseline, None, _retrieval_metrics(scores, data, k))
+        if detailed:
+            record(baseline, None, _group_recall(scores, data, groups, k))
 
     results = pl.DataFrame(rows, schema_overrides={"seed": pl.Int64})
     unit = "basket" if "basket_id" in dataset.events.columns else "event"
@@ -121,7 +131,15 @@ def run_study(
         facts["Skipped"] = (
             f"EASE baseline, {len(data.item_ids):,} items is over ease_max_items={ease_max_items:,}"
         )
-    _print_report(name, facts, results, list(models), list(baselines), k)
+    notes = []
+    if detailed:
+        notes.append(f"Popular, middle and rare are thirds of the {len(data.item_ids):,} items.")
+        notes.append("Without hubs, the hub share would be about 0.010.")
+        if dataset.items is not None:
+            categories = _lookup(dataset.items, data.item_ids, "category")
+            most_common = np.unique(categories, return_counts=True)[1].max() / len(categories)
+            notes.append(f"Always guessing the most common category gives {most_common:.3f}.")
+    _print_report(name, facts, results, list(models), list(baselines), k, notes)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{name.lower().replace(' ', '_')}.json"
@@ -145,6 +163,43 @@ def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> di
         if len(recall) > 0:
             metrics[f"recall {scope}"] = recall.mean()
             metrics[f"ndcg {scope}"] = ndcg.mean()
+    return metrics
+
+
+def _group_recall(
+    scores: np.ndarray, data: ev.RetrievalData, groups: np.ndarray, k: int
+) -> dict[str, float]:
+    """Recall of new items, counting only right answers from each popularity group."""
+    metrics = {}
+    for group, label in enumerate(("popular", "middle", "rare")):
+        relevant = data.held_out & (groups == group)
+        recall, _ = ev.recall_and_ndcg(scores, relevant, ~data.seen, k)
+        if len(recall) > 0:
+            metrics[f"recall {label}"] = recall.mean()
+    return metrics
+
+
+def _structure_metrics(
+    dataset: Dataset, data: ev.RetrievalData, vectors: np.ndarray, neighbors: np.ndarray
+) -> dict[str, float]:
+    """What the embeddings encode, and the shape of the space they form."""
+    groups = ev.popularity_groups(data.popularity)
+    # Probes are fitted on half the items and tested on the rest.
+    metrics = {
+        "popularity probe": ev.regression_probe(vectors, np.log(data.popularity)),
+        "effective dims": ev.effective_dimensions(vectors),
+        "mean cosine": ev.mean_cosine(vectors),
+        "hub share": ev.hub_share(neighbors),
+    }
+    if dataset.items is not None:
+        categories = _lookup(dataset.items, data.item_ids, "category")
+        metrics["category probe"] = ev.category_probe(vectors, categories)
+        same = categories[neighbors] == categories[:, None]
+        for group, label in enumerate(("popular", "middle", "rare")):
+            metrics[f"category {label}"] = same[groups == group].mean()
+    if dataset.ground_truth is not None:
+        true_items = _lookup(dataset.ground_truth.items, data.item_ids, "latent")
+        metrics["true vector probe"] = ev.regression_probe(vectors, true_items)
     return metrics
 
 
@@ -187,6 +242,7 @@ def _print_report(
     models: list[str],
     baselines: list[str],
     k: int,
+    notes: list[str],
 ) -> None:
     means = {
         (model, metric): value
@@ -199,6 +255,8 @@ def _print_report(
     def table(title: str, columns: Mapping[str, str], names: list[str]) -> None:
         """Print a table. `columns` maps metric names to headers. Empty ones are left out."""
         columns = {m: h for m, h in columns.items() if any((row, m) in means for row in names)}
+        if not columns:
+            return
         widths = {metric: max(len(header), 7) + 2 for metric, header in columns.items()}
         header = "".join(h.rjust(widths[metric]) for metric, h in columns.items())
         print(f"\n{title}\n{'':{label_width}}{header}")
@@ -206,7 +264,7 @@ def _print_report(
             cells = ""
             for metric, width in widths.items():
                 value = means.get((row, metric), np.nan)
-                digits = 1 if metric == "train seconds" else 3
+                digits = 1 if metric in ("train seconds", "effective dims") else 3
                 cells += ("-" if np.isnan(value) else f"{value:.{digits}f}").rjust(width)
             print(f"{row:{label_width}}{cells}")
 
@@ -226,11 +284,22 @@ def _print_report(
     columns = {m: short.get(m, m) for m in (*quality, "train seconds")}
     table("Embedding quality and cost", columns, models)
 
+    by_popularity = {f"recall {g}": f"recall {g}" for g in ("popular", "middle", "rare")}
+    by_popularity |= {f"category {g}": f"category {g}" for g in ("popular", "middle", "rare")}
+    table("New items by popularity", by_popularity, [*models, *baselines])
+    probes = ("category probe", "popularity probe", "true vector probe")
+    table("What linear probes can read from the embeddings", {p: p for p in probes}, models)
+    shape = ("effective dims", "mean cosine", "hub share")
+    table("Shape of the embedding space", {s: s for s in shape}, models)
+
     spread = (
-        results.filter(pl.col("metric") != "train seconds")
+        # Only scores between 0 and 1, not times or dimension counts.
+        results.filter(~pl.col("metric").is_in(["train seconds", "effective dims"]))
         .group_by("model", "metric")
         .agg(pl.col("value").std())["value"]
         .max()
     )
     if spread is not None:
         print(f"\nStandard deviation across seeds is at most {spread:.3f} for any score.")
+    if notes:
+        print("\n" + "\n".join(notes))

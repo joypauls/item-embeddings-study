@@ -1,7 +1,10 @@
 """Compare the canonical Item2Vec with Gensim's. Copy this file to start a new study.
 
 Run with: uv run python studies/item2vec_baseline.py
+Add --detailed for more measures of embedding quality.
 """
+
+import sys
 
 from item_embeddings.data import Dataset
 from item_embeddings.models.item2vec import Item2Vec
@@ -26,4 +29,5 @@ if __name__ == "__main__":
             "histories": Item2Vec(sequences="histories", window=5),
             "gensim histories": GensimItem2Vec(sequences="histories", window=5),
         },
+        detailed="--detailed" in sys.argv,
     )

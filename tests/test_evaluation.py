@@ -19,6 +19,30 @@ def test_neighbor_metrics() -> None:
     assert ev.neighbor_overlap(np.array([[1, 2], [0, 2]]), np.array([[2, 1], [0, 3]])) == 0.75
 
 
+def test_structure_metrics() -> None:
+    rng = np.random.default_rng(0)
+    spread_out = rng.normal(size=(2_000, 8))
+    assert ev.effective_dimensions(spread_out) == pytest.approx(8, rel=0.05)
+    assert ev.effective_dimensions(spread_out * [10, 1, 1, 1, 1, 1, 1, 1]) < 2
+
+    unit = spread_out / np.linalg.norm(spread_out, axis=1, keepdims=True)
+    assert ev.mean_cosine(unit) == pytest.approx(0, abs=0.01)
+    # Item 0 is everyone's first neighbor, so 1 item of 100 holds a third of the slots.
+    neighbors = np.column_stack([np.zeros(100, dtype=int), np.arange(1, 101) % 100])
+    neighbors = np.column_stack([neighbors, neighbors[:, 1]])
+    assert ev.hub_share(neighbors) == pytest.approx(102 / 300)  # 100 first, 2 others
+
+    assert ev.popularity_groups(np.array([5, 1, 9, 3, 7, 2])).tolist() == [1, 2, 0, 1, 0, 2]
+
+
+def test_probes_read_linear_information() -> None:
+    rng = np.random.default_rng(0)
+    vectors = rng.normal(size=(400, 4))
+    assert ev.regression_probe(vectors, vectors @ [1.0, -2, 0, 3]) == pytest.approx(1, abs=0.01)
+    assert ev.regression_probe(vectors, rng.normal(size=400)) < 0.05
+    assert ev.category_probe(vectors, np.where(vectors[:, 0] > 0, "a", "b")) > 0.9
+
+
 def test_similarity_correlation_ignores_rotation() -> None:
     # Two models can agree perfectly on similarities with entirely different coordinates.
     rng = np.random.default_rng(0)

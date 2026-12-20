@@ -15,13 +15,13 @@ format:
 	uv run ruff format
 
 study:
-	uv run python studies/all_models.py
+	uv run python studies/all_models.py $(ARGS)
 
 movielens:
-	uv run python studies/movielens.py
+	uv run python studies/movielens.py $(ARGS)
 
 retail:
-	uv run python studies/online_retail.py
+	uv run python studies/online_retail.py $(ARGS)
 
 amazon:
-	uv run python studies/amazon_video_games.py
+	uv run python studies/amazon_video_games.py $(ARGS)

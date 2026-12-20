@@ -46,6 +46,34 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
   equally good models can still differ, so this is not a quality score.
 - **seconds**: training time, with one measurement per seed, including data preparation inside `fit`.
 
+## Detailed output
+
+Run a study with `--detailed`, or pass `detailed=True` to `run_study`, to add three tables.
+They describe what kind of embeddings each model makes, rather than which is best.
+
+**New items by popularity.** Items are split into thirds by training count. "recall" only
+counts right answers from that third, so it shows whether a model can recommend rare items
+or mostly wins on popular ones. "category" is category precision for items in that third.
+
+**What linear probes can read from the embeddings.** A linear model is fitted on half the
+items and tested on the other half. This measures what information the vectors hold, even
+where it doesn't show in nearest neighbors.
+
+- **category probe**: accuracy at predicting the category. Compare with always guessing
+  the most common category, which the report prints.
+- **popularity probe**: R² for predicting log popularity. High means popularity is built
+  into the vectors. That helps retrieval but can crowd neighbors with popular items.
+- **true vector probe**: R² for recovering the true item vectors. Synthetic data only.
+
+**Shape of the embedding space.**
+
+- **effective dims**: how many dimensions carry real variation, out of `embedding_dim`.
+  Much lower means the space has partly collapsed.
+- **mean cosine**: average similarity between two random items. Near 0 uses the whole
+  space; high means everything is crowded together.
+- **hub share**: share of all nearest-neighbor places taken by the most frequent 1% of
+  items. About 0.01 means no hubs; much higher means a few items are everyone's neighbors.
+
 ## Keep in mind
 
 - **Compare "seen" scores with the random row.** Users often have few seen items, so even

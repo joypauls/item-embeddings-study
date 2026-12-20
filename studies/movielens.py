@@ -1,7 +1,8 @@
 """Compare models on MovieLens, as an example of real data without baskets.
 
 Run with: uv run python studies/movielens.py
-or, for the larger MovieLens 1M (one seed, several minutes): add 1m
+Add --detailed for more measures of embedding quality.
+or, for the larger MovieLens 1M (one seed, several minutes): add 1m.
 
 The first run downloads the dataset (about 5 MB) to `data/`. See its terms of use at
 https://files.grouplens.org/datasets/movielens/ (ml-100k-README.txt or
@@ -89,7 +90,7 @@ def load_data(name: str = "ml-100k") -> tuple[Dataset, dict[int, str]]:
 
 
 if __name__ == "__main__":
-    large = sys.argv[1:] == ["1m"]
+    large = "1m" in sys.argv
     dataset, titles = load_data("ml-1m" if large else "ml-100k")
     # Most users rated everything in one sitting, and most ratings share a timestamp with
     # another, so the order within a history means little. A wide window relies on it less.
@@ -108,6 +109,7 @@ if __name__ == "__main__":
         models,
         seeds=[0] if large else [0, 1, 2],
         n_held_out=5,
+        detailed="--detailed" in sys.argv,
     )
 
     events = filter_rare_items(dataset.events, 5)

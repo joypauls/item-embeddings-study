@@ -18,7 +18,8 @@ Add new entries at the bottom of the log, and update "The picture so far" when a
 | Two-tower | Recommending items a user hasn't seen, especially popular ones | Rare items; popularity leaks into the vectors despite the separate bias |
 | Recent two-tower | Matches SASRec on new items for a fraction of the cost, and keeps good item vectors | Suggests things the user already has when the data has no repeats |
 | SASRec | Using what the user did most recently; best when order matters | Item-to-item similarity, cost to train, needs plenty of training steps |
-| LightGCN | The flattest performance across popular and rare items | Recommendation overall (at our first settings), slow on large graphs |
+| LightGCN | Nothing yet that two-tower doesn't do as well or better | Its long-tail strength came from weak training and vanished once trained better; slow on large graphs |
+| PureSVD | Instant to fit; the best recall on mid-popularity and rare items on MovieLens | Recommendation overall: below popularity; weaker neighbors than the learned models |
 | EASE (baseline) | A very strong recommender for little effort | It isn't an embedding, and it doesn't scale past roughly 10,000 items |
 
 What has held across datasets:
@@ -59,8 +60,10 @@ conclusions.
 - **SASRec:** when order really matters, such as sequels, or steps that follow each other, and
   when knowing what not to show again matters. Worth the cost only if it beats the recent
   two-tower on your data.
-- **LightGCN:** sparse catalogs with a long tail of rare items, if its overall accuracy can be
-  brought up. That's not yet shown.
+- **LightGCN:** no situation found yet. Very sparse data was the best remaining guess, and
+  it did worse there. A popularity bias like two-tower's is the one untested idea left.
+- **PureSVD:** a first embedding in seconds for a new dataset, and long-tail discovery, such
+  as a "you might not have seen" row next to a popularity-aware recommender.
 - **EASE:** a baseline for any catalog small enough to fit, and possibly the final answer
   if you only need recommendations, not embeddings.
 - **User frequency:** anything with heavy repeat purchases, such as groceries or supplies. Check
@@ -132,3 +135,57 @@ Open questions:
 
 - Does LightGCN with sampled softmax keep its long-tail strength and close the gap?
 - Does excluding items the user already has close the recent two-tower's gap to SASRec?
+
+### 2026-12-20: LightGCN with two-tower's loss
+
+We made one run on MovieLens 100K to see whether LightGCN was only badly trained. We switched to
+the sampled softmax two-tower uses (option `loss="softmax"`) and doubled the epochs.
+
+- **Recommendation.** Results on new items rose from below popularity to just under two-tower.
+  So BPR with uniform negatives was holding it back.
+- **Rare items.** The edge on rare items disappeared: rare-item recall fell to two-tower's level.
+  The earlier flatness came from not learning popularity, not from the graph spreading signal
+  to rare items.
+- **Popularity.** It has no separate popularity bias, so popularity ends up in the vectors. A
+  linear probe recovers it almost perfectly.
+- **Verdict.** It's not worth more time for now. The graph adds nothing over two-tower on this
+  data. Two things could change that: a popularity bias like two-tower's, or much sparser data.
+  The studies keep the paper's BPR setup as the default.
+
+### 2026-12-20: LightGCN on sparse synthetic data
+
+We made one run of a new [sparse synthetic study](studies/sparse_synthetic.py), with one seed.
+It has 5,000 items and about 3 short baskets per user, so most items have only a handful of
+interactions. If graph propagation helps anywhere, it should be here.
+
+- **LightGCN.** It did worse, not better.
+  - **Recommendation.** Both losses score below popularity on new items, while two-tower,
+    recent two-tower and EASE beat it.
+  - **Neighbors.** Its lists have the worst category precision of any model.
+  - **Popularity.** It fills the vectors again.
+  - **Verdict.** The sparsity hypothesis didn't hold, so we're shelving LightGCN.
+- **Gensim** recommends poorly here, but has the best recall on rare items. Its neighbor
+  quality is close to two-tower's. This is again the gap between similarity and
+  recommendation.
+- **The two two-tower models** tie here, as expected. The synthetic data has no order effects,
+  so recency has nothing to add.
+
+### 2026-12-20: PureSVD
+
+We tried [PureSVD](src/item_embeddings/models/pure_svd.py), a 32-dimension truncated SVD of
+the user-item matrix with no training. We ran it on MovieLens 100K and the sparse synthetic
+data.
+
+- **Recommendation.** It's weak, scoring below popularity on new items on both datasets.
+  EASE, the other linear method, is among the best, so "linear" isn't the problem. The low
+  rank throws away most of what EASE uses.
+- **Rare items.** It shows the long-tail profile again, like Item2Vec and BPR LightGCN. On
+  MovieLens it has the best recall of any model on mid-popularity items and nearly the best on
+  rare ones, but it's far behind on popular items. That matches the original PureSVD paper,
+  which pitched it for the long tail.
+- **Neighbors and space.** Its neighbor lists are weaker than the learned models', but its
+  space is well spread, with many effective dimensions and low mean cosine.
+- **Verdict.** It's not a contender as it stands. The pattern so far is that models which
+  don't model popularity explicitly do well on the tail and poorly overall. iALS weights
+  missing interactions and regularizes, which is meant to fix exactly this. That makes it the
+  natural next try if we want a good classic factorization.

@@ -13,6 +13,7 @@ from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.models.lightgcn import LightGCN
+from item_embeddings.models.pure_svd import PureSVD
 from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
 from item_embeddings.models.two_tower import TwoTower
@@ -27,6 +28,7 @@ MODELS = [
     SASRec(embedding_dim=8, epochs=1, min_steps=5),
     RecentTwoTower(embedding_dim=8, epochs=1),
     LightGCN(embedding_dim=8, epochs=1),
+    PureSVD(embedding_dim=8),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),
 ]
@@ -55,4 +57,5 @@ def test_model_follows_interface(model: EmbeddingModel, events: pl.DataFrame) ->
     again, reseeded = model.fit(events), replace(model, seed=model.seed + 1).fit(events)
     items = lambda output: getattr(output, "items", output)  # noqa: E731
     assert_frame_equal(embeddings, items(again), check_exact=True)
-    assert not embeddings.equals(items(reseeded))
+    if not isinstance(model, PureSVD):  # An SVD has nothing random to seed.
+        assert not embeddings.equals(items(reseeded))

@@ -8,14 +8,17 @@ the other items those users touched, and so on. The final vector is the mean ove
 This spreads signal from popular items to rare ones through shared users, which is why it is
 here: two-tower and EASE are weak on rare items. There are no other weights or nonlinearities.
 
-Training uses the BPR loss from the paper: a user's item should score above a random item.
-The model returns user vectors too, and scores are plain dot products.
+Two losses are offered. "bpr" is the paper's: a user's item should score above one random
+item, on dot products. "softmax" is the one the two-tower models use: a user's item has to
+beat many negatives at once, on cosine similarity, with negatives drawn by the square root
+of popularity and corrected for it. The model returns user vectors too.
 
 He et al., "LightGCN: Simplifying and Powering Graph Convolution Network for
 Recommendation", SIGIR 2020.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -31,6 +34,11 @@ class LightGCN:
     embedding_dim: int = 32
     n_layers: int = 3
     """How many steps through the graph each vector mixes in."""
+    loss: Literal["bpr", "softmax"] = "bpr"
+    temperature: float = 0.1
+    """For "softmax": lower values focus training on the negatives most similar to the user."""
+    n_negatives: int = 512
+    """For "softmax": negatives per batch, shared by all of its examples."""
     l2: float = 1e-4
     """Weight decay on the starting vectors of the users and items in each batch."""
 
@@ -54,6 +62,10 @@ class LightGCN:
 
         with torch.no_grad():
             user_vectors, item_vectors = network()
+            if self.loss == "softmax":
+                # Trained on cosine similarity, so the lengths carry no meaning.
+                user_vectors = F.normalize(user_vectors, dim=-1)
+                item_vectors = F.normalize(item_vectors, dim=-1)
         return UserAndItemEmbeddings(
             items=embedding_frame(item_ids.to_list(), item_vectors.numpy()),
             users=pl.DataFrame({"user_id": user_ids, "embedding": user_vectors.numpy()}),
@@ -108,28 +120,43 @@ def train(
         optimizer, start_factor=1.0, end_factor=0.01, total_iters=settings.epochs
     )
     n_items = network.embeddings.num_embeddings - network.n_users
+    # For "softmax": draw negatives by the square root of popularity, and subtract the log of
+    # how often each is expected per batch to undo the effect of uneven sampling.
+    sampling = torch.bincount(items, minlength=n_items).double().sqrt()
+    sampling /= sampling.sum()
+    log_expected = (sampling * settings.n_negatives).log().float()
 
     epoch_losses = []
     for _ in range(settings.epochs):
         total_loss, n_pairs = 0.0, 0
         for batch in torch.randperm(len(users), generator=generator).split(settings.batch_size):
-            # Negatives are uniform over items; an occasional positive among them is noise.
-            negatives = torch.randint(n_items, (len(batch),), generator=generator)
             # The graph changes every vector, so propagate everything for every batch.
             user_vectors, item_vectors = network()
-            u, positive, negative = (
-                user_vectors[users[batch]],
-                item_vectors[items[batch]],
-                item_vectors[negatives],
-            )
-            margin = (u * positive).sum(dim=-1) - (u * negative).sum(dim=-1)
-            loss = F.softplus(-margin)  # -log sigmoid(margin)
+            u, positive = user_vectors[users[batch]], item_vectors[items[batch]]
+            if settings.loss == "bpr":
+                # Negatives are uniform over items; an occasional positive among them is noise.
+                negatives = torch.randint(n_items, (len(batch),), generator=generator)
+                margin = (u * positive).sum(dim=-1) - (u * item_vectors[negatives]).sum(dim=-1)
+                loss = F.softplus(-margin)  # -log sigmoid(margin)
+            else:
+                negatives = torch.multinomial(
+                    sampling, settings.n_negatives, replacement=True, generator=generator
+                )
+                u, positive = F.normalize(u, dim=-1), F.normalize(positive, dim=-1)
+                negative = F.normalize(item_vectors[negatives], dim=-1)
+                positive_logits = (u * positive).sum(dim=-1) / settings.temperature
+                negative_logits = u @ negative.T / settings.temperature - log_expected[negatives]
+                negative_logits = negative_logits.masked_fill(
+                    negatives == items[batch].unsqueeze(1), -torch.inf
+                )
+                logits = torch.cat([positive_logits.unsqueeze(1), negative_logits], dim=1)
+                loss = torch.logsumexp(logits, dim=1) - positive_logits
 
             start = network.embeddings.weight
             l2 = (
                 start[users[batch]].square().sum()
                 + start[items[batch] + network.n_users].square().sum()
-                + start[negatives + network.n_users].square().sum()
+                + start[negatives + network.n_users].square().sum() * len(batch) / len(negatives)
             ) / (2 * len(batch))
 
             optimizer.zero_grad()

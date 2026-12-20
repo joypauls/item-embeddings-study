@@ -25,6 +25,7 @@ from item_embeddings.embeddings import nearest_neighbors
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.models.lightgcn import LightGCN
+from item_embeddings.models.pure_svd import PureSVD
 from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
 from item_embeddings.models.two_tower import TwoTower
@@ -93,6 +94,7 @@ if __name__ == "__main__":
         "enhanced baskets": EnhancedItem2Vec(sequences="baskets"),
         "enhanced histories": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
+        "pure svd": PureSVD(),
         "sasrec": SASRec(),
         "recent two tower": RecentTwoTower(),
         "lightgcn": LightGCN(),

@@ -4,7 +4,7 @@
 the other models are not just compared with weak defaults.
 
 Run with: uv run python studies/all_models.py
-Add --detailed for more measures of embedding quality.
+Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
 """
 
 import sys
@@ -38,4 +38,5 @@ if __name__ == "__main__":
             "lightgcn": LightGCN(),
         },
         detailed="--detailed" in sys.argv,
+        fast="--fast" in sys.argv,
     )

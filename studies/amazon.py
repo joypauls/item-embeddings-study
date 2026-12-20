@@ -1,7 +1,7 @@
 """Compare models on Amazon reviews: real data with no repeat purchases.
 
 Run with: uv run python studies/amazon.py [video_games | sports]
-Add --detailed for more measures of embedding quality.
+Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
 
 A review of 4 or 5 stars counts as a positive interaction. Category is the second level of
 Amazon's category tree: the platform for video games (PC, PlayStation 4), and the kind of
@@ -122,6 +122,7 @@ if __name__ == "__main__":
         seeds=[0],
         min_item_count=MIN_ITEM_COUNT,
         detailed="--detailed" in sys.argv,
+        fast="--fast" in sys.argv,
     )
 
     events = filter_rare_items(dataset.events, MIN_ITEM_COUNT)

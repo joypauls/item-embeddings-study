@@ -1,3 +1,20 @@
+# Studies
+
+| Study | Data | Run with |
+|---|---|---|
+| [all_models.py](all_models.py) | Synthetic data with known true vectors | `make study` |
+| [sparse_synthetic.py](sparse_synthetic.py) | Synthetic data with a large catalog and few events per user | `make sparse` |
+| [movielens.py](movielens.py) | MovieLens 100K, or 1M with the argument `1m` | `make movielens` |
+| [online_retail.py](online_retail.py) | Online Retail II baskets; `--rollup` merges product variants | `make retail` |
+| [amazon.py](amazon.py) | Amazon reviews: `video_games` (default) or `sports` | `make amazon ARGS=sports` |
+| [new_items.py](new_items.py) | Recommending items new to the catalog from their features (Amazon) | `make new-items` |
+| [item2vec_baseline.py](item2vec_baseline.py) | Item2Vec on baskets vs. histories, synthetic | |
+| [summary.py](summary.py) | One table across all studies run so far, for one metric | `make summary ARGS='"category precision"'` |
+
+Pass `--detailed` to any comparison study, through `ARGS` with make, for the extra tables
+described below. Pass `--fast` to leave out the slowest models (SASRec, canonical Item2Vec
+and LightGCN) while iterating. Findings so far are in the [journal](../JOURNAL.md).
+
 # Reading a study
 
 `run_study` trains every model on the same data and prints two tables. All scores are
@@ -38,6 +55,13 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
 ## Embedding quality and cost
 
 - **category prec**: share of an item's k nearest neighbors in its category. Needs `items`.
+  What a category means is up to the study: genre in MovieLens, platform for Amazon video
+  games, and the product an item is a variant of in Online Retail. Read it as "neighbors
+  are substitutes."
+- **co-bought prec**: share of an item's k nearest neighbors bought in the same held-out
+  basket as it, counting only items bought with something else. Needs baskets. Read it as
+  "neighbors are complements." Models trained on baskets should lead here, and models
+  trained on histories on category precision.
 - **item similarity**: rank correlation between learned and true item similarity. Needs
   ground truth.
 - **user affinity**: rank correlation between scores and true user-item affinity,

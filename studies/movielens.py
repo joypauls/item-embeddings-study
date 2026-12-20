@@ -1,7 +1,7 @@
 """Compare models on MovieLens, as an example of real data without baskets.
 
 Run with: uv run python studies/movielens.py
-Add --detailed for more measures of embedding quality.
+Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
 or, for the larger MovieLens 1M (one seed, several minutes): add 1m.
 
 The first run downloads the dataset (about 5 MB) to `data/`. See its terms of use at
@@ -120,6 +120,7 @@ if __name__ == "__main__":
         seeds=[0] if large else [0, 1, 2],
         n_held_out=5,
         detailed="--detailed" in sys.argv,
+        fast="--fast" in sys.argv,
     )
 
     events = filter_rare_items(dataset.events, 5)

@@ -1,4 +1,4 @@
-.PHONY: setup test lint format study movielens retail amazon
+.PHONY: setup test lint format study sparse movielens retail amazon new-items summary
 
 setup:
 	uv sync
@@ -17,6 +17,9 @@ format:
 study:
 	uv run python studies/all_models.py $(ARGS)
 
+sparse:
+	uv run python studies/sparse_synthetic.py $(ARGS)
+
 movielens:
 	uv run python studies/movielens.py $(ARGS)
 
@@ -25,3 +28,9 @@ retail:
 
 amazon:
 	uv run python studies/amazon.py $(ARGS)
+
+new-items:
+	uv run python studies/new_items.py $(ARGS)
+
+summary:
+	uv run python studies/summary.py $(ARGS)

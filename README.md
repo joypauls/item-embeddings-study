@@ -27,11 +27,14 @@ study (or `ARGS=--detailed` to a `make` target) for more measures of embedding q
 
 Studies cache each model's trained embeddings in `outputs/cache/`, so rerunning a study only
 retrains models whose settings, training data, or source file changed. That makes it quick
-to work on one model and compare it with the rest. Delete the folder to retrain everything. Three studies download real
-data: [online_retail.py](studies/online_retail.py) (orders with baskets, many repeat
-purchases), [movielens.py](studies/movielens.py) (ratings), and
-[amazon.py](studies/amazon.py) (reviews, no repeats).
-[studies/README.md](studies/README.md) explains how to read it.
+to work on one model and compare it with the rest. Delete the folder to retrain everything.
+Add `--fast` to skip the slowest models while iterating.
+
+Three studies download real data: [online_retail.py](studies/online_retail.py) (orders with
+baskets, many repeat purchases), [movielens.py](studies/movielens.py) (ratings), and
+[amazon.py](studies/amazon.py) (reviews, no repeats, two product categories).
+[studies/README.md](studies/README.md) lists every study and explains how to read the
+output, and `make summary` compares models across all the studies you have run.
 
 ## Use your own data
 

@@ -4,7 +4,7 @@ This tests whether LightGCN helps where most items have only a handful of intera
 that reaching items through shared users (neighbors of neighbors) should matter more.
 
 Run with: uv run python studies/sparse_synthetic.py
-Add --detailed for more measures of embedding quality.
+Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
 """
 
 import sys
@@ -41,4 +41,5 @@ if __name__ == "__main__":
         },
         seeds=(0,),
         detailed="--detailed" in sys.argv,
+        fast="--fast" in sys.argv,
     )

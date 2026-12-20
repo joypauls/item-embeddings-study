@@ -23,6 +23,10 @@ from item_embeddings.models import EmbeddingModel
 SCOPES = ("all", "seen", "new")
 
 
+SLOW_MODELS = ("SASRec", "Item2Vec", "LightGCN")
+"""Model classes that `fast` leaves out: the slowest to train on real datasets."""
+
+
 def run_study(
     name: str,
     dataset: Dataset,
@@ -39,6 +43,7 @@ def run_study(
     output_dir: Path = Path("outputs"),
     cache_dir: Path | None = Path("outputs/cache"),
     detailed: bool = False,
+    fast: bool = False,
 ) -> pl.DataFrame:
     """Train each model with each seed, print a summary, and save the results as JSON.
 
@@ -61,8 +66,13 @@ def run_study(
     With `detailed`, it also measures and prints results by item popularity, what linear
     probes can read from the embeddings, and the shape of the embedding space.
 
+    With `fast`, models of the classes in `SLOW_MODELS` are left out, for quicker iteration.
+    Their earlier results are not reported, even if cached.
+
     Returns one row per measurement: model, seed, metric, value.
     """
+    left_out = [n for n, m in models.items() if fast and type(m).__name__ in SLOW_MODELS]
+    models = {n: m for n, m in models.items() if n not in left_out}
     split = split_by_user(dataset.events, n_validation=n_held_out, n_test=n_held_out)
     train = filter_rare_items(split.train, min_item_count)
     held_out = split.test if evaluate_on == "test" else split.validation
@@ -153,6 +163,8 @@ def run_study(
     }
     if reused:
         facts["Reused"] = f"cached embeddings for {', '.join(reused)}"
+    if left_out:
+        facts["Left out"] = f"{', '.join(left_out)} (--fast)"
     if not run_ease:
         facts["Skipped"] = (
             f"EASE baseline, {len(data.item_ids):,} items is over ease_max_items={ease_max_items:,}"

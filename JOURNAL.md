@@ -45,6 +45,57 @@ What has held across datasets:
   - Without baskets, as in MovieLens and Amazon, the context window over a user's history is
     the setting that matters most. Larger windows helped Item2Vec there.
 
+## Datasets
+
+What sets each supported dataset apart, and what it tests. Every study downloads or
+generates its own data; see `studies/`.
+
+- **Synthetic** ([all_models.py](studies/all_models.py)). This is the only data where we know
+  the true item and user vectors.
+  - **Shape.** About 5,000 users and 500 items, with small baskets and about a dozen events per
+    user. Every item has plenty of data.
+  - **Repeats.** Users re-buy items they already have often, so "seen" recall is near perfect
+    for everyone.
+  - **Order.** Taste doesn't change over time, so order and recency carry no signal.
+  - **Good for:** checking that a model learns the right structure.
+- **Sparse synthetic** ([sparse_synthetic.py](studies/sparse_synthetic.py)).
+  - **Shape.** The same generator, with a 10× larger catalog, a steeper popularity curve, and
+    about three tiny baskets per user. Only about half the items pass the 5-event minimum,
+    and most of those have just a handful of events.
+  - **Good for:** sparsity and the long tail.
+- **MovieLens 100K and 1M** ([movielens.py](studies/movielens.py)). Ratings of 4 or more count
+  as interactions.
+  - **Shape.** It's dense: few items, and users with long histories, about 50 or more
+    positives each.
+  - **Repeats and baskets.** There are none, so only "new" recall applies.
+  - **Order.** Users rate in bursts, so order and recency matter. This is where SASRec's edge
+    is clearest.
+  - **Categories.** Genre (the first one listed) is the category, which is noisy because most
+    movies have several genres.
+- **Online Retail II** ([online_retail.py](studies/online_retail.py)). A UK gift wholesaler with
+  mostly business customers.
+  - **Baskets.** Large real baskets, often 20 or more items. It's the only real dataset with
+    them.
+  - **Repeats.** It's dominated by repeat purchases. "What they bought before" beats every
+    model.
+  - **Categories.** There are no product categories. Stock codes encode variants (color,
+    design) of the same product, which gives a substitute signal and a rollup option.
+- **Amazon Video Games** ([amazon.py](studies/amazon.py)). Reviews of 4 or 5 stars count as
+  interactions.
+  - **Shape.** About 94,000 users with short histories, and a long tail of items. Items need
+    20 events to be kept, which leaves about 5,000.
+  - **Repeats.** There are none, since nobody reviews a game twice.
+  - **Categories.** The platform (PC, PlayStation) is the category. It's a strong, coarse
+    signal: over half the items share one platform. This dataset separated the models most.
+- **Amazon Sports & Outdoors** ([amazon.py](studies/amazon.py), `sports`). Reviews, like Video
+  Games.
+  - **Catalog.** It's broad and discretionary, from fitness gear to fishing to fan merchandise,
+    so it's larger and more varied than Video Games.
+  - **Categories.** Kind of activity is the category, with subcategory and brand available as
+    item features for new items.
+  - **Repeats.** There are none.
+  - **Status.** The first results are still pending.
+
 ## Hypotheses
 
 Our guesses at where each model fits best. They're pointers to test on your own data, not

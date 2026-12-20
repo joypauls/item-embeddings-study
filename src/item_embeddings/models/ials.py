@@ -65,8 +65,11 @@ def solve(
 
     Each row r solves (sum of v v^T over its observed v + w G + reg I) x = sum of its v,
     where G is the Gram matrix of all fixed vectors and w the unobserved weight.
-    `rows` and `cols` list the observed pairs, sorted by row.
+    `rows` and `cols` list the observed pairs, in any order.
     """
+    # Group pairs by row, so that each chunk of rows is one contiguous slice.
+    order = torch.argsort(rows, stable=True)
+    rows, cols = rows[order], cols[order]
     dim = fixed.shape[1]
     gram = settings.unobserved_weight * fixed.T @ fixed
     counts = torch.bincount(rows, minlength=n_rows)

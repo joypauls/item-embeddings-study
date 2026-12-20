@@ -24,4 +24,4 @@ retail:
 	uv run python studies/online_retail.py $(ARGS)
 
 amazon:
-	uv run python studies/amazon_video_games.py $(ARGS)
+	uv run python studies/amazon.py $(ARGS)

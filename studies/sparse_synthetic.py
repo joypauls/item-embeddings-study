@@ -9,6 +9,7 @@ Add --detailed for more measures of embedding quality.
 
 import sys
 
+from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.models.lightgcn import LightGCN
 from item_embeddings.models.pure_svd import PureSVD
@@ -33,6 +34,7 @@ if __name__ == "__main__":
             "gensim": GensimItem2Vec(sequences="histories", window=20),
             "two tower": TwoTower(),
             "pure svd": PureSVD(),
+            "ials": IALS(),
             "recent two tower": RecentTwoTower(),
             "lightgcn bpr": LightGCN(),
             "lightgcn softmax": LightGCN(loss="softmax", epochs=100),

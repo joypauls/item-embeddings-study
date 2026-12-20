@@ -20,6 +20,7 @@ Add new entries at the bottom of the log, and update "The picture so far" when a
 | SASRec | Using what the user did most recently; best when order matters | Item-to-item similarity, cost to train, needs plenty of training steps |
 | LightGCN | Nothing yet that two-tower doesn't do as well or better | Its long-tail strength came from weak training and vanished once trained better; slow on large graphs |
 | PureSVD | Instant to fit; the best recall on mid-popularity and rare items on MovieLens | Recommendation overall: below popularity; weaker neighbors than the learned models |
+| iALS | Fits in under a second; strong neighbor lists, the best on sparse data; good on rare items | Recommendation overall: just above popularity on MovieLens and well below on sparse data |
 | EASE (baseline) | A very strong recommender for little effort | It isn't an embedding, and it doesn't scale past roughly 10,000 items |
 
 What has held across datasets:
@@ -64,6 +65,8 @@ conclusions.
   it did worse there. A popularity bias like two-tower's is the one untested idea left.
 - **PureSVD:** a first embedding in seconds for a new dataset, and long-tail discovery, such
   as a "you might not have seen" row next to a popularity-aware recommender.
+- **iALS:** item similarity ("more like this") on sparse catalogs, and a cheap first model for
+  any dataset. It probably needs tuning before it can compete on recommendation.
 - **EASE:** a baseline for any catalog small enough to fit, and possibly the final answer
   if you only need recommendations, not embeddings.
 - **User frequency:** anything with heavy repeat purchases, such as groceries or supplies. Check
@@ -189,3 +192,23 @@ data.
   don't model popularity explicitly do well on the tail and poorly overall. iALS weights
   missing interactions and regularizes, which is meant to fix exactly this. That makes it the
   natural next try if we want a good classic factorization.
+
+
+### 2026-12-20: iALS
+
+We tried [iALS](src/item_embeddings/models/ials.py), with Rendle's weighting and
+regularization at common-sense defaults (32 dimensions, unobserved weight 0.1). We ran it on
+MovieLens 100K and the sparse synthetic data. It fits in well under a second.
+
+- **MovieLens.** It's clearly better than PureSVD: just above popularity on new items. It
+  keeps PureSVD's strength on mid-popularity and rare items, but still trails two-tower and
+  EASE overall.
+- **Sparse synthetic data.** It has the best neighbor lists of any model by a wide margin. It
+  also has the best category precision and the best similarity to the true item vectors. As a
+  recommender, though, it's far below popularity there.
+  - **Popularity.** Its vectors carry almost no popularity: a probe can't recover it. That
+    helps the neighbor lists and hurts recommendation, since it has no separate bias to put
+    popularity back.
+- **Verdict.** It's worth keeping, and it's the best "item similarity" model on sparse data so
+  far. Its recommendation results depend mostly on the unobserved weight and the
+  regularization, so it belongs in the tuning pass.

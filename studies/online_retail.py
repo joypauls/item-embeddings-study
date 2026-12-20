@@ -22,6 +22,7 @@ import polars as pl
 
 from item_embeddings.data import Dataset, filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors
+from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.models.lightgcn import LightGCN
@@ -95,6 +96,7 @@ if __name__ == "__main__":
         "enhanced histories": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
         "pure svd": PureSVD(),
+        "ials": IALS(),
         "sasrec": SASRec(),
         "recent two tower": RecentTwoTower(),
         "lightgcn": LightGCN(),

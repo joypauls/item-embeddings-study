@@ -9,6 +9,7 @@ Add --detailed for more measures of embedding quality.
 
 import sys
 
+from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
@@ -31,6 +32,7 @@ if __name__ == "__main__":
             "enhanced": EnhancedItem2Vec(sequences="histories"),
             "two tower": TwoTower(),
             "pure svd": PureSVD(),
+            "ials": IALS(),
             "sasrec": SASRec(),
             "recent two tower": RecentTwoTower(),
             "lightgcn": LightGCN(),

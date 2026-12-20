@@ -1,10 +1,13 @@
-"""Compare models on Amazon reviews of video games: real data with no repeat purchases.
+"""Compare models on Amazon reviews: real data with no repeat purchases.
 
-Run with: uv run python studies/amazon_video_games.py
+Run with: uv run python studies/amazon.py [video_games | sports]
 Add --detailed for more measures of embedding quality.
 
-A review of 4 or 5 stars counts as a positive interaction. Category is the platform, such
-as PC or PlayStation 4. The first run downloads two files (about 115 MB) to `data/`.
+A review of 4 or 5 stars counts as a positive interaction. Category is the second level of
+Amazon's category tree: the platform for video games (PC, PlayStation 4), and the kind of
+activity for sports and outdoors (Exercise & Fitness, Hunting & Fishing). The first run
+downloads two files to `data/`: about 115 MB for video games and 1.1 GB for sports, almost
+all of it item metadata.
 Source: Hou et al. (2024), "Bridging Language and Items for Retrieval and Recommendation",
 https://amazon-reviews-2023.github.io/. Cite it if you use the data.
 """
@@ -22,10 +25,10 @@ import polars as pl
 
 from item_embeddings.data import Dataset, filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors
+from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
-from item_embeddings.models.lightgcn import LightGCN
 from item_embeddings.models.pure_svd import PureSVD
 from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
@@ -33,9 +36,11 @@ from item_embeddings.models.two_tower import TwoTower
 from item_embeddings.study import run_study
 
 BASE_URL = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023"
-# Users and items with at least five reviews, prepared by the dataset's authors.
-REVIEWS = "benchmark/5core/rating_only/Video_Games.csv.gz"
-METADATA = "raw/meta_categories/meta_Video_Games.jsonl.gz"
+# Each choice names the study and Amazon's file name for the category.
+CATEGORIES = {
+    "video_games": ("Video Games", "Video_Games"),
+    "sports": ("Sports and Outdoors", "Sports_and_Outdoors"),
+}
 MIN_RATING = 4
 MIN_ITEM_COUNT = 20
 """Higher than in other studies, to keep the catalog small enough for in-memory evaluation."""
@@ -60,46 +65,51 @@ def download(path: str) -> Path:
     return local
 
 
-def load_data() -> tuple[Dataset, dict[str, str]]:
-    """Return the dataset and a title for each item ID."""
-    reviews = pl.read_csv(download(REVIEWS))
+def load_data(category: str) -> tuple[Dataset, dict[str, str]]:
+    """Return the dataset and a title for each item ID, for one of Amazon's categories."""
+    # Users and items with at least five reviews, prepared by the dataset's authors.
+    reviews = pl.read_csv(download(f"benchmark/5core/rating_only/{category}.csv.gz"))
     events = reviews.filter(pl.col("rating") >= MIN_RATING).select(
         user_id="user_id", item_id="parent_asin", timestamp="timestamp"
     )
 
     # The metadata has many nested fields, so read only the ones needed, line by line.
-    platforms, titles = {}, {}
-    with gzip.open(download(METADATA), "rt") as lines:
+    groups, titles = {}, {}
+    with gzip.open(download(f"raw/meta_categories/meta_{category}.jsonl.gz"), "rt") as lines:
         for line in lines:
             item = json.loads(line)
             categories = item.get("categories") or []
-            # Categories look like ["Video Games", "PC", "Games"]: the second is the platform.
-            platforms[item["parent_asin"]] = categories[1] if len(categories) > 1 else "Unknown"
+            # Categories look like ["Video Games", "PC", "Games"]: use the second.
+            groups[item["parent_asin"]] = categories[1] if len(categories) > 1 else "Unknown"
             titles[item["parent_asin"]] = item.get("title") or item["parent_asin"]
 
     item_ids = events["item_id"].unique()
     items = pl.DataFrame(
-        {"item_id": item_ids, "category": [platforms.get(i, "Unknown") for i in item_ids]}
+        {"item_id": item_ids, "category": [groups.get(i, "Unknown") for i in item_ids]}
     )
     return Dataset(events, items), titles
 
 
 if __name__ == "__main__":
-    dataset, titles = load_data()
+    choice = next((arg for arg in sys.argv[1:] if arg in CATEGORIES), "video_games")
+    name, category = CATEGORIES[choice]
+    dataset, titles = load_data(category)
     unknown = (dataset.items["category"] == "Unknown").mean()
-    print(f"{dataset.items['category'].n_unique()} platforms, {unknown:.1%} of items unknown")
+    print(f"{dataset.items['category'].n_unique()} categories, {unknown:.1%} of items unknown")
+    # LightGCN is left out: it is slow on graphs this size and did not earn its place
+    # elsewhere (see JOURNAL.md).
     models = {
         "item2vec": Item2Vec(sequences="histories", window=5),
         "gensim": GensimItem2Vec(sequences="histories", window=5),
         "enhanced": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
         "pure svd": PureSVD(),
+        "ials": IALS(),
         "sasrec": SASRec(),
         "recent two tower": RecentTwoTower(),
-        "lightgcn": LightGCN(),
     }
     run_study(
-        "Amazon Video Games",
+        f"Amazon {name}",
         dataset,
         models,
         seeds=[0],

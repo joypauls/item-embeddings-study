@@ -30,7 +30,7 @@ retrains models whose settings, training data, or source file changed. That make
 to work on one model and compare it with the rest. Delete the folder to retrain everything. Three studies download real
 data: [online_retail.py](studies/online_retail.py) (orders with baskets, many repeat
 purchases), [movielens.py](studies/movielens.py) (ratings), and
-[amazon_video_games.py](studies/amazon_video_games.py) (reviews, no repeats).
+[amazon.py](studies/amazon.py) (reviews, no repeats).
 [studies/README.md](studies/README.md) explains how to read it.
 
 ## Use your own data
@@ -75,6 +75,7 @@ The other models take the same `sequences` option but have no window:
 | [`RecentTwoTower`](src/item_embeddings/models/recent_two_tower.py) | Two-tower whose user is a recency-weighted mean of their last items, trained to predict the next one |
 | [`LightGCN`](src/item_embeddings/models/lightgcn.py) | Smooths user and item vectors over the user-item graph; trained with BPR |
 | [`PureSVD`](src/item_embeddings/models/pure_svd.py) | A truncated SVD of the user-item matrix: no training loop, a linear baseline as embeddings |
+| [`IALS`](src/item_embeddings/models/ials.py) | Implicit alternating least squares: matrix factorization that also pushes down every unobserved pair |
 | [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |
 
 Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)

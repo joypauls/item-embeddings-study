@@ -15,7 +15,8 @@ Add new entries at the bottom of the log, and update "The picture so far" when a
 |---|---|---|
 | Item2Vec (PyTorch and Gensim) | Similar-item lookups; rare items get vectors as good as popular ones | Recommendation; it scores below models that account for popularity |
 | Enhanced Item2Vec | Cleaner similarity than plain Item2Vec, and a more spread-out space | Still behind the recommendation-focused models |
-| Two-tower | Recommending items a user hasn't seen, especially popular ones | Rare items; popularity leaks into the vectors despite the separate bias |
+| Two-tower | Recommending items a user hasn't seen, especially popular ones; scaling down its bias at scoring time trades popular-item accuracy for rare-item recall | Rare items at the default bias; popularity leaks into the vectors despite the separate bias |
+| Feature two-tower | Scoring brand-new items from category, subcategory and brand | No better than two-tower on items that already have history, so far |
 | Recent two-tower | Matches SASRec on new items for a fraction of the cost, and keeps good item vectors | Suggests things the user already has when the data has no repeats |
 | SASRec | Using what the user did most recently; best when order matters | Item-to-item similarity, cost to train, needs plenty of training steps |
 | LightGCN | Nothing yet that two-tower doesn't do as well or better | Its long-tail strength came from weak training and vanished once trained better; slow on large graphs |
@@ -79,8 +80,11 @@ answers it is underway or not done yet.
   - **Strongest:** the Item2Vec family, PureSVD and BPR-trained LightGCN, which perform about
     the same across popular and rare items.
   - **Weakest:** two-tower, SASRec and EASE, which win mostly on popular items.
-  - **Takeaway:** no model is good at both yet. Blending a tail-friendly model into a
-    popularity-aware one is an open idea.
+  - **The dial:** two-tower's popularity bias can be turned down at scoring time, with no
+    retraining. With no bias it matches or beats the Item2Vec family on rare items, and stays
+    ahead overall. One model can then serve both "popular picks" and "discovery."
+  - **The cost:** it varies by dataset. Half bias cost about 9% of overall recall on Video
+    Games and 18% on Sports, where popularity carries more of the signal.
 - **New items (no interactions yet).**
   - **ID-only models:** they can't score new items at all.
   - **Feature-based two-tower:** it embeds new items from category, subcategory and brand,
@@ -371,3 +375,26 @@ Open questions:
 - Does the feature two-tower also lift rare items in the regular studies, not just new ones?
 - How much tail recall can two-tower gain just by scaling down its popularity bias at
   scoring time?
+
+### 2026-12-20: the popularity dial, and feature two-tower as a regular model
+
+We ran both Amazon datasets with `--fast --bias-sweep`, with one seed.
+
+- **The bias dial.** Scoring two-tower with its popularity bias scaled to 0.5, 0.25 and 0
+  traces the trade-off between popular and rare items, with no retraining.
+  - **Video Games.** With no bias, rare-item recall doubles and beats Gensim, the previous
+    tail leader, while overall recall stays ahead of every Item2Vec-family model. Half bias
+    costs 9% overall for +46% on rare items.
+  - **Sports.** The same shape, but steeper: half bias costs 18% overall.
+  - **Takeaway.** The trade-off between the tail and the head isn't a choice of model. It's
+    a dial on one model, set per use.
+- **Feature two-tower in the regular studies.** It has a popularity bias, like two-tower.
+  - **Warm items.** It ties two-tower on Video Games and is slightly behind on Sports, with
+    no clear rare-item gain.
+  - **Why, we think.** Rare items here still have 20 or more events, and category,
+    subcategory and brand are coarse features. Its higher category precision doesn't count,
+    since it sees the category.
+  - **Brand-new items.** Rerun with the bias, it still beats attribute matching by about a
+    quarter (0.016 vs 0.013). Features matter only where IDs have nothing to offer.
+- **Next steps if we pursue features.** Richer features (title text, price band), or
+  self-supervised feature masking (Yao et al. 2021), which targets exactly this.

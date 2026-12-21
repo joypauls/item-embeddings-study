@@ -26,3 +26,13 @@ def test_fit_returns_embeddings_with_bias() -> None:
     embeddings = FeatureTwoTower(embedding_dim=8, epochs=1).fit(dataset.events, items)
     assert embeddings["item_id"].to_list() == sorted(set(dataset.events["item_id"]))
     assert {"embedding", "bias"} <= set(embeddings.columns)
+
+
+def test_recent_feature_two_tower_returns_users_and_items() -> None:
+    from item_embeddings.models.recent_feature_two_tower import RecentFeatureTwoTower
+
+    dataset = generate(SyntheticConfig(n_users=100, n_items=40, n_categories=4))
+    items = dataset.items.with_columns(subcategory=pl.col("category"), brand=pl.lit("Acme"))
+    output = RecentFeatureTwoTower(embedding_dim=8, epochs=1).fit(dataset.events, items)
+    assert output.items["item_id"].to_list() == sorted(set(dataset.events["item_id"]))
+    assert output.users["user_id"].sort().equals(dataset.events["user_id"].unique().sort())

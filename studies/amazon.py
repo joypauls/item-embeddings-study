@@ -33,6 +33,7 @@ from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
 from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.models.pure_svd import PureSVD
+from item_embeddings.models.recent_feature_two_tower import RecentFeatureTwoTower
 from item_embeddings.models.recent_two_tower import RecentTwoTower
 from item_embeddings.models.sasrec import SASRec
 from item_embeddings.models.two_tower import TwoTower
@@ -115,6 +116,7 @@ if __name__ == "__main__":
         "enhanced": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
         "feature two tower": FeatureTwoTower(),
+        "recent feature two tower": RecentFeatureTwoTower(),
         "pure svd": PureSVD(),
         "ials": IALS(),
         "sasrec": SASRec(),

@@ -44,6 +44,7 @@ def run_study(
     cache_dir: Path | None = Path("outputs/cache"),
     detailed: bool = False,
     fast: bool = False,
+    bias_scales: Sequence[float] = (),
 ) -> pl.DataFrame:
     """Train each model with each seed, print a summary, and save the results as JSON.
 
@@ -65,6 +66,14 @@ def run_study(
 
     With `detailed`, it also measures and prints results by item popularity, what linear
     probes can read from the embeddings, and the shape of the embedding space.
+
+    For each value in `bias_scales`, models that return a popularity bias are also scored
+    with their bias multiplied by it, reported as extra rows in the retrieval tables. Lower
+    values trade popular items for rare ones, without retraining.
+
+    Models with `uses_item_features = True` get `dataset.items` too: `fit(events, items)`.
+    Their category precision is not comparable with other models', since they see the
+    category.
 
     With `fast`, models of the classes in `SLOW_MODELS` are left out, for quicker iteration.
     Their earlier results are not reported, even if cached.
@@ -89,9 +98,12 @@ def run_study(
     groups = ev.popularity_groups(data.popularity)
     reference_neighbors: dict[int, np.ndarray] = {}
     reused: list[str] = []
+    variants: list[str] = []
     for model_name, model in models.items():
         for seed in seeds:
-            embeddings, users, seconds, cached = _fit(replace(model, seed=seed), train, cache_dir)
+            embeddings, users, seconds, cached = _fit(
+                replace(model, seed=seed), train, dataset.items, cache_dir
+            )
             print(
                 f"{'Reusing' if cached else 'Trained'} {model_name}, seed {seed}",
                 file=sys.stderr,
@@ -118,6 +130,14 @@ def run_study(
             record(model_name, seed, _retrieval_metrics(ranking, data, k))
             if detailed:
                 record(model_name, seed, _group_recall(ranking, data, groups, k))
+            for scale in bias_scales if "bias" in embeddings.columns else ():
+                variant = f"{model_name}, bias x{scale:g}"
+                if variant not in variants:
+                    variants.append(variant)
+                scaled = scores + scale * embeddings["bias"].to_numpy()
+                record(variant, seed, _retrieval_metrics(scaled, data, k))
+                if detailed:
+                    record(variant, seed, _group_recall(scaled, data, groups, k))
                 record(model_name, seed, _structure_metrics(dataset, data, vectors, neighbors))
             record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
             if "basket_id" in held_out.columns:
@@ -177,7 +197,9 @@ def run_study(
             categories = _lookup(dataset.items, data.item_ids, "category")
             most_common = np.unique(categories, return_counts=True)[1].max() / len(categories)
             notes.append(f"Always guessing the most common category gives {most_common:.3f}.")
-    _print_report(name, facts, results, list(models), list(baselines), k, notes)
+    if any(getattr(m, "uses_item_features", False) for m in models.values()):
+        notes.append("Models that use item features see the category: ignore their category prec.")
+    _print_report(name, facts, results, list(models), [*variants, *baselines], k, notes)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{name.lower().replace(' ', '_')}.json"
@@ -205,16 +227,24 @@ def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> di
 
 
 def _fit(
-    model: EmbeddingModel, train: pl.DataFrame, cache_dir: Path | None
+    model: EmbeddingModel,
+    train: pl.DataFrame,
+    items: pl.DataFrame | None,
+    cache_dir: Path | None,
 ) -> tuple[pl.DataFrame, pl.DataFrame | None, float, bool]:
     """Train `model`, or load what it produced before. Returns item embeddings, user
     vectors or None, training seconds, and whether the result came from the cache."""
+    uses_items = getattr(model, "uses_item_features", False)
+    if uses_items and items is None:
+        raise ValueError(f"{type(model).__name__} needs item features: pass Dataset(items=...)")
     folder = None
     if cache_dir is not None:
         digest = hashlib.sha256(repr(model).encode())
         for module in (sys.modules[type(model).__module__], data_module):
             digest.update(inspect.getsource(module).encode())
         digest.update(train.hash_rows(seed=0).to_numpy().tobytes())
+        if uses_items:
+            digest.update(items.sort("item_id").hash_rows(seed=0).to_numpy().tobytes())
         folder = cache_dir / f"{type(model).__name__}-{digest.hexdigest()[:16]}"
         if (folder / "items.parquet").exists():
             users = folder / "users.parquet"
@@ -226,7 +256,7 @@ def _fit(
             )
 
     start = time.perf_counter()
-    output = model.fit(train)
+    output = model.fit(train, items) if uses_items else model.fit(train)
     seconds = time.perf_counter() - start
     items, users = (
         (output.items, output.users)

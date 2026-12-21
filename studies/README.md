@@ -13,7 +13,9 @@
 
 Pass `--detailed` to any comparison study, through `ARGS` with make, for the extra tables
 described below. Pass `--fast` to leave out the slowest models (SASRec, canonical Item2Vec
-and LightGCN) while iterating. Findings so far are in the [journal](../JOURNAL.md).
+and LightGCN) while iterating. Pass `--bias-sweep` to also score models that return a popularity
+bias (two-tower and its variants) with the bias scaled to 0.5, 0.25 and 0. The extra rows
+show how much rare-item recall is available by de-emphasizing popularity, without retraining. Findings so far are in the [journal](../JOURNAL.md).
 
 # Reading a study
 

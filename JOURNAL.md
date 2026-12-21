@@ -45,6 +45,54 @@ What has held across datasets:
   - Without baskets, as in MovieLens and Amazon, the context window over a user's history is
     the setting that matters most. Larger windows helped Item2Vec there.
 
+## By use case
+
+What we've seen for each job embeddings are commonly used for. "Pending" means the run that
+answers it is underway or not done yet.
+
+- **Similar items ("more like this", substitutes).**
+  - **Strongest:** the two-tower models and the Item2Vec family make the best neighbor lists
+    by category precision. Recent two-tower and two-tower led on both Amazon datasets. On
+    sparse synthetic data, iALS beat everything, when it didn't collapse.
+  - **Weakest:** SASRec, PureSVD and LightGCN.
+  - **Takeaway:** a good recommender isn't automatically a good similarity model, so check
+    neighbors directly.
+- **Complementary items ("goes with", bought together).**
+  - **Online Retail:** basket training leads on co-bought precision, but only slightly. When
+    customers repeat the same kinds of orders, history and basket context end up nearly the
+    same.
+  - **Variants are complements or substitutes depending on the buyer.** Shops buy several
+    colors together, so variants act as complements. For consumers they're usually
+    substitutes.
+  - **Still to test:** consumer baskets.
+- **Personalized recommendation (what this user wants next).**
+  - **Strongest:** two-tower, recent two-tower and EASE, consistently.
+  - **Where order matters, as on MovieLens:** SASRec adds a little more. Elsewhere, recency
+    weighting gets the same gain for a fraction of the cost.
+  - **The Item2Vec family:** it often lands near the popularity baseline.
+- **Repeat purchases (restocking, replenishment).**
+  - **Strongest:** "what they bought before" beats every model when repeats dominate, as in
+    Online Retail.
+  - **Takeaway:** handle repeats with a simple rule, and use embeddings for what's new to the
+    user.
+- **The long tail (rare and niche items).**
+  - **Strongest:** the Item2Vec family, PureSVD and BPR-trained LightGCN, which perform about
+    the same across popular and rare items.
+  - **Weakest:** two-tower, SASRec and EASE, which win mostly on popular items.
+  - **Takeaway:** no model is good at both yet. Blending a tail-friendly model into a
+    popularity-aware one is an open idea.
+- **New items (no interactions yet).**
+  - **ID-only models:** they can't score new items at all.
+  - **Feature-based two-tower:** it embeds new items from category, subcategory and brand,
+    and beats a simple "matches what you bought before" baseline by about a third on Sports
+    & Outdoors.
+  - **Takeaway:** features carry real signal, but the gain over simple attribute matching is
+    modest.
+- **Large, sparse catalogs.**
+  - **Strongest:** the two-tower models scale and hold up best.
+  - **Cost:** EASE doesn't fit in memory past about 10,000 items, SASRec gets slow, and
+    iALS's defaults broke. Defaults tuned on small data don't carry over.
+
 ## Datasets
 
 What sets each supported dataset apart, and what it tests. Every study downloads or
@@ -288,3 +336,38 @@ skipped because the catalog is too large.
   small data don't transfer, so it needs settings that account for size before we can judge
   it.
 - **PureSVD scores below popularity,** as on the other datasets.
+
+### 2026-12-20: complements, variants and new items
+
+We made three quick runs aimed at retail questions. Each used one seed.
+
+- **Complements vs. substitutes, on Online Retail.** We added co-bought precision, the share
+  of an item's neighbors bought in the same held-out basket, and used "variant of the same
+  product" as the category.
+  - **Basket training.** It leads on co-bought precision, but only slightly: enhanced Item2Vec
+    0.54 on baskets vs 0.51 on histories, and Gensim about equal. These customers repeat the
+    same kinds of orders, so a history looks like a string of similar baskets.
+  - **Variants.** Neighbors that are variants of the same product are rare for every model.
+    These are shops stocking every color, so variants are bought together and behave as
+    complements, not substitutes. Whether variants are alternatives depends on the buyer,
+    and this dataset can't test the consumer case.
+- **Rolling up variants, on Online Retail.** Merging color and design variants into one item
+  cut the catalog by 14% and changed recall by almost nothing. Few codes are variants, and
+  variants here share signal rather than split it. We'd expect a bigger effect where
+  variants are alternatives, but the Amazon data is already rolled up (`parent_asin`), so
+  it can't show that.
+- **New items, on Sports & Outdoors** ([new_items.py](studies/new_items.py)).
+  - **Setup.** Items first seen in the last 10% of the time span were held out, and models
+    trained on what came before.
+  - **Result.** The [feature two-tower](src/item_embeddings/models/feature_two_tower.py)
+    embeds a new item from its category, subcategory and brand. It beat the "attribute match"
+    baseline (how many of the user's past items share each attribute) by about a third, and
+    random by about 17×, ranking among 15,000 new items.
+  - **Verdict.** It's a real but modest gain. Features help, and they're the most promising
+    path for rare items too, which have the same problem in a milder form.
+
+Open questions:
+
+- Does the feature two-tower also lift rare items in the regular studies, not just new ones?
+- How much tail recall can two-tower gain just by scaling down its popularity bias at
+  scoring time?

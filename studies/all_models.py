@@ -5,6 +5,7 @@ the other models are not just compared with weak defaults.
 
 Run with: uv run python studies/all_models.py
 Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
+Add --bias-sweep to also score models that have a popularity bias with it scaled down.
 """
 
 import sys
@@ -39,4 +40,5 @@ if __name__ == "__main__":
         },
         detailed="--detailed" in sys.argv,
         fast="--fast" in sys.argv,
+        bias_scales=(0.5, 0.25, 0.0) if "--bias-sweep" in sys.argv else (),
     )

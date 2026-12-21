@@ -5,16 +5,19 @@ An item's vector is the sum of a vector for its ID and a vector for each of its 
 the sum of its feature vectors alone. To make that work, training drops the ID vector at
 random (`id_dropout`), so the features learn to stand in for it.
 
-The rest is the two-tower model: a user is the mean of the unit vectors of their items, and
-training is a sampled softmax that picks out one of the user's items from many negatives.
+The rest is the two-tower model: a user is the mean of the unit vectors of their items, each
+item has a popularity bias, and training is a sampled softmax that picks out one of the
+user's items from many negatives.
 
-This model does not follow the shared interface: `fit` also needs the item features, and
-returns a `FittedFeatureTwoTower` that embeds any item from its features. See
-`studies/new_items.py`.
+`fit` needs the item features as well as the events. Studies pass them because the class
+sets `uses_item_features`. `fit` returns embeddings for the training items, as other models
+do. To embed items it has never seen, use `fit_model`, which returns a
+`FittedFeatureTwoTower`; see `studies/new_items.py`.
 """
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 import polars as pl
@@ -23,6 +26,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from item_embeddings.data import item_sequences
+from item_embeddings.embeddings import embedding_frame
 
 UNKNOWN = 0
 """Index of the shared vector for unseen IDs and rare feature values."""
@@ -48,7 +52,19 @@ class FeatureTwoTower:
     """Initial learning rate for Adam. It decays linearly to 1% of this."""
     seed: int = 0
 
-    def fit(self, events: pl.DataFrame, items: pl.DataFrame) -> "FittedFeatureTwoTower":
+    uses_item_features: ClassVar[bool] = True
+
+    def fit(self, events: pl.DataFrame, items: pl.DataFrame) -> pl.DataFrame:
+        """Train on `events`, and return embeddings and a bias for every item in them."""
+        fitted = self.fit_model(events, items)
+        item_ids = sorted(fitted.index, key=fitted.index.__getitem__)
+        known = pl.DataFrame({"item_id": item_ids}).join(
+            items, on="item_id", how="left", maintain_order="left"
+        )
+        bias = fitted.network.bias.detach()[1:].numpy() * self.temperature
+        return embedding_frame(item_ids, fitted.item_vectors(known), bias - bias.mean())
+
+    def fit_model(self, events: pl.DataFrame, items: pl.DataFrame) -> "FittedFeatureTwoTower":
         """Train on `events`. `items` must have item_id and the feature columns for every
         item in `events`."""
         sequences = item_sequences(events, "histories")
@@ -71,7 +87,7 @@ class FeatureTwoTower:
         sampler = ExampleSampler([[index[i] for i in s] for s in sequences if len(set(s)) > 1])
         item_counts = torch.tensor([0] + [counts[item] for item in item_ids])
         network = FeatureNetwork(
-            len(index) + 1, [len(v) + 1 for v in vocabularies.values()], self, generator
+            item_counts, [len(v) + 1 for v in vocabularies.values()], self, generator
         )
         train(network, sampler, codes, item_counts, self, generator)
         fitted.network = network.eval()
@@ -109,19 +125,24 @@ class FittedFeatureTwoTower:
 class FeatureNetwork(nn.Module):
     def __init__(
         self,
-        n_ids: int,
+        item_counts: Tensor,
         n_values: list[int],
         settings: FeatureTwoTower,
         generator: torch.Generator,
     ) -> None:
         super().__init__()
         dim = settings.embedding_dim
-        self.ids = nn.Embedding(n_ids, dim)
+        self.ids = nn.Embedding(len(item_counts), dim)
         self.features = nn.ModuleList(nn.Embedding(n, dim) for n in n_values)
         for table in [self.ids, *self.features]:
             nn.init.normal_(table.weight, std=dim**-0.5, generator=generator)
         with torch.no_grad():
             self.ids.weight[UNKNOWN] = 0
+        # Start from actual popularity, so that the vectors need not learn it first. The
+        # unknown item never occurs, so give it the smallest count instead of zero.
+        counts = item_counts.clone().float()
+        counts[UNKNOWN] = counts[1:].min()
+        self.bias = nn.Parameter((counts / counts.sum()).log())
 
     def items(self, ids: Tensor, codes: Tensor, keep_id: Tensor) -> Tensor:
         """Unit vectors from IDs, (..., features) codes, and whether to use each ID."""
@@ -196,8 +217,9 @@ def train(
             users = (context_vectors * mask.unsqueeze(-1)).sum(dim=1)
             users = users / mask.sum(dim=1, keepdim=True)
             positive_logits = (users * embed(targets)).sum(dim=-1) / settings.temperature
+            positive_logits = positive_logits + network.bias[targets]
             negative_logits = users @ embed(negatives).T / settings.temperature
-            negative_logits = negative_logits - log_expected[negatives]
+            negative_logits = negative_logits + network.bias[negatives] - log_expected[negatives]
             negative_logits = negative_logits.masked_fill(
                 negatives == targets.unsqueeze(1), -torch.inf
             )

@@ -77,6 +77,7 @@ The other models take the same `sequences` option but have no window:
 | [`SASRec`](src/item_embeddings/models/sasrec.py) | Like two-tower, but a small transformer reads the user's recent items in order |
 | [`RecentTwoTower`](src/item_embeddings/models/recent_two_tower.py) | Two-tower whose user is a recency-weighted mean of their last items, trained to predict the next one |
 | [`LightGCN`](src/item_embeddings/models/lightgcn.py) | Smooths user and item vectors over the user-item graph; trained with BPR |
+| [`FeatureTwoTower`](src/item_embeddings/models/feature_two_tower.py) | Two-tower whose item vectors also come from item features, so new and rare items borrow from similar ones |
 | [`PureSVD`](src/item_embeddings/models/pure_svd.py) | A truncated SVD of the user-item matrix: no training loop, a linear baseline as embeddings |
 | [`IALS`](src/item_embeddings/models/ials.py) | Implicit alternating least squares: matrix factorization that also pushes down every unobserved pair |
 | [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |

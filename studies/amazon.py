@@ -2,6 +2,7 @@
 
 Run with: uv run python studies/amazon.py [video_games | sports]
 Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
+Add --bias-sweep to also score models that have a popularity bias with it scaled down.
 
 A review of 4 or 5 stars counts as a positive interaction. Category is the second level of
 Amazon's category tree: the platform for video games (PC, PlayStation 4), and the kind of
@@ -25,6 +26,7 @@ import polars as pl
 
 from item_embeddings.data import Dataset, filter_rare_items
 from item_embeddings.embeddings import nearest_neighbors
+from item_embeddings.models.feature_two_tower import FeatureTwoTower
 from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
@@ -110,6 +112,7 @@ if __name__ == "__main__":
         "gensim": GensimItem2Vec(sequences="histories", window=5),
         "enhanced": EnhancedItem2Vec(sequences="histories"),
         "two tower": TwoTower(),
+        "feature two tower": FeatureTwoTower(),
         "pure svd": PureSVD(),
         "ials": IALS(),
         "sasrec": SASRec(),
@@ -123,6 +126,7 @@ if __name__ == "__main__":
         min_item_count=MIN_ITEM_COUNT,
         detailed="--detailed" in sys.argv,
         fast="--fast" in sys.argv,
+        bias_scales=(0.5, 0.25, 0.0) if "--bias-sweep" in sys.argv else (),
     )
 
     events = filter_rare_items(dataset.events, MIN_ITEM_COUNT)

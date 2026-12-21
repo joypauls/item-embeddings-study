@@ -92,7 +92,7 @@ if __name__ == "__main__":
     train_items = train["item_id"].unique().sort().to_frame()
     train_items = train_items.join(items, on="item_id", how="left", maintain_order="left")
     print("Training feature two tower...", file=sys.stderr, flush=True)
-    fitted = FeatureTwoTower().fit(train, items)
+    fitted = FeatureTwoTower().fit_model(train, items)
     user_vectors = user_matrix(train_items["item_id"].to_list(), fitted.item_vectors(train_items))
     scores["feature two tower"] = user_vectors @ fitted.item_vectors(new_items).T
 

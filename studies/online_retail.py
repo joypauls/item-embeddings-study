@@ -2,6 +2,7 @@
 
 Run with: uv run python studies/online_retail.py
 Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
+Add --bias-sweep to also score models that have a popularity bias with it scaled down.
 Add --rollup to merge variants of a product (85123A, 85123B) into one item.
 
 Stock codes start with five digits for the product, and a letter suffix marks a variant,
@@ -115,12 +116,13 @@ if __name__ == "__main__":
         "recent two tower": RecentTwoTower(),
     }
     run_study(
-        "Online Retail II" + (" (rolled up)" if rollup else ""),
+        "Online Retail II" + (" rolled up" if rollup else ""),
         dataset,
         models,
         seeds=[0],
         detailed="--detailed" in sys.argv,
         fast="--fast" in sys.argv,
+        bias_scales=(0.5, 0.25, 0.0) if "--bias-sweep" in sys.argv else (),
     )
 
     events = filter_rare_items(dataset.events, 5)

@@ -2,6 +2,7 @@
 
 Run with: uv run python studies/movielens.py
 Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
+Add --bias-sweep to also score models that have a popularity bias with it scaled down.
 or, for the larger MovieLens 1M (one seed, several minutes): add 1m.
 
 The first run downloads the dataset (about 5 MB) to `data/`. See its terms of use at
@@ -121,6 +122,7 @@ if __name__ == "__main__":
         n_held_out=5,
         detailed="--detailed" in sys.argv,
         fast="--fast" in sys.argv,
+        bias_scales=(0.5, 0.25, 0.0) if "--bias-sweep" in sys.argv else (),
     )
 
     events = filter_rare_items(dataset.events, 5)

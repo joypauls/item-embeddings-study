@@ -89,12 +89,16 @@ generates its own data; see `studies/`.
     signal: over half the items share one platform. This dataset separated the models most.
 - **Amazon Sports & Outdoors** ([amazon.py](studies/amazon.py), `sports`). Reviews, like Video
   Games.
-  - **Catalog.** It's broad and discretionary, from fitness gear to fishing to fan merchandise,
-    so it's larger and more varied than Video Games.
-  - **Categories.** Kind of activity is the category, with subcategory and brand available as
-    item features for new items.
+  - **Catalog.** It's broad and discretionary, from fitness gear to fishing to fan merchandise.
+    It's by far the largest dataset: about 400,000 users, and about 22,000 items left after the
+    20-event minimum.
+  - **Users.** Histories are very short, a handful of events per user, and the catalog has a
+    long tail.
+  - **Categories.** Kind of activity is the category, with about 200 of them. Subcategory and
+    brand are available as item features for new items.
   - **Repeats.** There are none.
-  - **Status.** The first results are still pending.
+  - **Difficulty.** It's the hardest dataset so far: every score is low, and the catalog is
+    too large for EASE to run.
 
 ## Hypotheses
 
@@ -263,3 +267,24 @@ MovieLens 100K and the sparse synthetic data. It fits in well under a second.
 - **Verdict.** It's worth keeping, and it's the best "item similarity" model on sparse data so
   far. Its recommendation results depend mostly on the unobserved weight and the
   regularization, so it belongs in the tuning pass.
+
+### 2026-12-20: Amazon Sports & Outdoors
+
+We made one run with one seed. It's the largest and sparsest dataset yet, and EASE was
+skipped because the catalog is too large.
+
+- **The two-tower models lead.** Recent two-tower is first and plain two-tower close behind:
+  both recommend about four times as well as popularity, and they have the best neighbor
+  lists. Their neighbors look right, for example water filters next to purification tablets
+  and the same brand's accessories.
+- **SASRec is third,** behind both two-tower models, and it took about 20 minutes to train. Its
+  item vectors are again weak for similarity. With histories this short there's little order
+  to learn, so recency weighting does as well for much less.
+- **The Item2Vec family scores near popularity overall,** but again has the best recall on
+  rare items.
+- **iALS collapsed.** Its vectors all point the same way: one effective dimension and a mean
+  cosine near 1. Our default regularization grows with the number of users and items, which
+  is huge here, so the vectors shrink toward a single direction. The defaults that worked on
+  small data don't transfer, so it needs settings that account for size before we can judge
+  it.
+- **PureSVD scores below popularity,** as on the other datasets.

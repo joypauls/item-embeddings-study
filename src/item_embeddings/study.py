@@ -130,6 +130,7 @@ def run_study(
             record(model_name, seed, _retrieval_metrics(ranking, data, k))
             if detailed:
                 record(model_name, seed, _group_recall(ranking, data, groups, k))
+                record(model_name, seed, _structure_metrics(dataset, data, vectors, neighbors))
             for scale in bias_scales if "bias" in embeddings.columns else ():
                 variant = f"{model_name}, bias x{scale:g}"
                 if variant not in variants:
@@ -138,7 +139,6 @@ def run_study(
                 record(variant, seed, _retrieval_metrics(scaled, data, k))
                 if detailed:
                     record(variant, seed, _group_recall(scaled, data, groups, k))
-                record(model_name, seed, _structure_metrics(dataset, data, vectors, neighbors))
             record(model_name, seed, _label_metrics(dataset, data, vectors, neighbors, scores))
             if "basket_id" in held_out.columns:
                 co_bought = ev.co_bought_precision(neighbors, data.item_ids, held_out)

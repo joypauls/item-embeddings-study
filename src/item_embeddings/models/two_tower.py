@@ -1,7 +1,7 @@
 """Two-tower retrieval: learn item vectors by predicting what a user interacts with.
 
-This leaves Item2Vec behind. Instead of asking which items occur near each other, it trains
-on the task itself: given some of a user's items, pick out another one of theirs.
+Item2Vec learns which items occur near each other. This model trains on the recommendation
+task directly: given some of a user's items, pick out another one of theirs.
 
 - The user tower is the mean of the unit vectors of the user's items. That is also how
   studies represent users, so training matches use. Because it has no parameters of its

@@ -103,24 +103,24 @@ where it doesn't show in nearest neighbors.
 
 ## Keep in mind
 
-- **Compare "seen" scores with the random row.** Users often have few seen items, so even
+- Compare "seen" scores with the random row. Users often have few seen items, so even
   random ranking can score high.
-- **"User frequency" equals popularity for new items**, by construction.
-- **Cosine scoring ignores popularity**, except for models that return a bias. That gives
-  them an advantage in retrieval, but not in the embedding quality table. Losing to the popularity baseline does not by
-  itself mean the embeddings missed users' interests.
-- **The synthetic data favors these models**, because it is generated from the kind of
+- "User frequency" equals popularity for new items, by construction.
+- Cosine scoring ignores popularity, except for models that return a bias. That gives
+  them an advantage in retrieval, but not in the embedding quality table. Losing to the
+  popularity baseline doesn't by itself mean the embeddings missed users' interests.
+- The synthetic data favors these models, because it is generated from the kind of
   similarity they look for. Use it to check that things work, not to pick a model.
-- **Histories are only as good as your timestamps.** If many events share one, or were
-  logged in bulk, nearby items are not really related. Try a wider `window`.
-- **Splits are per user, not by date**, so some training data is later than other users'
+- Histories are only as good as your timestamps. If many events share one, or were
+  logged in bulk, nearby items aren't related. Try a wider `window`.
+- Splits are per user, not by date, so some training data is later than other users'
   held-out data. If you need to simulate deployment, split by date instead.
-- **Only users with enough baskets (or events) are evaluated**: more than twice
+- Only users with enough baskets (or events) are evaluated: more than twice
   `n_held_out`, since validation and test each take that many and one must remain for
   training.
-- **Evaluation holds dense user-by-item and item-by-item matrices in memory.** Users are
+- Evaluation holds dense user-by-item and item-by-item matrices in memory. Users are
   sampled down to `max_users`, but for catalogs beyond roughly 10,000 items you will want
   to process them in chunks.
-- **Gensim and the canonical model differ on very popular items.** On synthetic data with
+- Gensim and the canonical model differ on very popular items. On synthetic data with
   basket training, the 10 most popular items had about 50% same-category neighbors in the
   canonical model and 80% in Gensim, with equal averages overall. The cause is unknown.

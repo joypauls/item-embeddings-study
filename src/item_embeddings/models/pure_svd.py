@@ -5,7 +5,7 @@ each item a vector, and a user is the sum of their items' vectors. A user's scor
 item is then their row of the matrix projected onto the top singular directions and back,
 the best low-rank approximation of what they interacted with.
 
-There is no training loop, no sampling and no loss: one sparse SVD, in seconds. It is here
+Fitting is a single sparse SVD with no training loop, and takes seconds. It is here
 to show how far a plain linear method gets, as EASE does, but as embeddings.
 
 Cremonesi et al., "Performance of Recommender Algorithms on Top-N Recommendation Tasks",

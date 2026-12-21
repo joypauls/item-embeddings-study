@@ -4,10 +4,11 @@ A starting point for learning item embeddings from user behavior: vectors that p
 items close together when the same users interact with them. Fork it, point it at your own
 data, and try your own variations.
 
-It includes readable PyTorch implementations of Item2Vec, an enhanced variant, a two-tower
-model and a recency-weighted variant, SASRec, and LightGCN, with Gensim's Item2Vec as a
-benchmark, a synthetic dataset, and a way to compare models. It is **not production code**:
-it favors clarity over speed and scale, and runs in memory on one machine.
+It includes readable PyTorch implementations of Item2Vec and several alternatives (two-tower
+models, SASRec, LightGCN, and matrix factorization), with Gensim's Item2Vec as a benchmark.
+It also has synthetic data, studies on public datasets, and a way to compare models. It is
+**not production code**: it favors clarity over speed and scale, and runs in memory on one
+machine.
 
 What we have learned so far about each model's strengths and weaknesses is in
 [JOURNAL.md](JOURNAL.md).
@@ -38,26 +39,65 @@ output, and `make summary` compares models across all the studies you have run.
 
 ## Use your own data
 
-Load it with Polars, rename the columns, and wrap it in a `Dataset`:
+A complete example, from your files to similar items and recommendations. Load your events
+with Polars, rename the columns, compare a few models, then train the one you pick and use
+its vectors:
 
 ```python
+import numpy as np
 import polars as pl
-from item_embeddings.data import Dataset
 
-events = pl.read_parquet("data/orders.parquet").select(
+from item_embeddings.data import Dataset, filter_rare_items
+from item_embeddings.embeddings import nearest_neighbors, normalized_vectors
+from item_embeddings.models.item2vec_gensim import GensimItem2Vec
+from item_embeddings.models.two_tower import TwoTower
+from item_embeddings.study import run_study
+
+# 1. Load: one row per positive interaction.
+events = pl.read_parquet("orders.parquet").select(
     user_id="account",
     item_id="sku",
     timestamp="ordered_at",
     basket_id="order_number",  # Optional
 )
-dataset = Dataset(events)
+items = pl.read_parquet("products.parquet").select(item_id="sku", category="department")
+dataset = Dataset(events, items)  # items is optional
+
+# 2. Compare a few models on held-out data, against the baselines.
+models = {
+    "gensim": GensimItem2Vec(sequences="baskets"),
+    "two tower": TwoTower(),
+}
+run_study("My orders", dataset, models, seeds=[0], detailed=True)
+
+# 3. Train the one you pick on all the data, and use the vectors.
+train = filter_rare_items(events, 5)
+embeddings = TwoTower().fit(train)  # item_id, embedding, bias
+
+some_item = embeddings["item_id"][0]
+print(nearest_neighbors(embeddings, some_item, k=5))  # "more like this"
+
+# A user's vector is the mean of their items' unit vectors. Add the bias to favor
+# popular items, or scale it down for discovery.
+vectors = normalized_vectors(embeddings)
+row = {item: i for i, item in enumerate(embeddings["item_id"])}
+history = train.filter(pl.col("user_id") == train["user_id"][0])["item_id"]
+user = vectors[[row[i] for i in history]].mean(axis=0)
+scores = vectors @ user + 0.5 * embeddings["bias"].to_numpy()
+scores[[row[i] for i in history]] = -np.inf  # Only items new to the user
+print(embeddings["item_id"][np.argsort(-scores)[:10]].to_list())
+
+embeddings.write_parquet("item_embeddings.parquet")  # For a vector store, features, ...
 ```
 
-- **IDs** can be integers or strings.
-- **`basket_id`** is optional. It groups items that occurred together: an order, a session,
+`run_study` prints the comparison tables and saves them to `outputs/`.
+[studies/README.md](studies/README.md) explains how to read them.
+
+- IDs can be integers or strings.
+- `basket_id` is optional. It groups items that occurred together: an order, a session,
   a playlist. Leave it out for data such as ratings, views, or listens.
-- **Events are positive interactions.** Filter out anything that isn't, such as low ratings.
-- **Categories** are optional. Pass `items=`, a frame with `item_id` and `category`, to
+- Events should be positive interactions. Filter out anything that isn't, such as low ratings.
+- Categories are optional. Pass `items=`, a frame with `item_id` and `category`, to
   also measure whether neighbors share a category. Any meaningful label works.
 
 Item2Vec can learn from two kinds of context, and you choose one:

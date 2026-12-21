@@ -6,7 +6,7 @@
 | [sparse_synthetic.py](sparse_synthetic.py) | Synthetic data with a large catalog and few events per user | `make sparse` |
 | [movielens.py](movielens.py) | MovieLens 100K, or 1M with the argument `1m` | `make movielens` |
 | [online_retail.py](online_retail.py) | Online Retail II baskets; `--rollup` merges product variants | `make retail` |
-| [amazon.py](amazon.py) | Amazon reviews: `video_games` (default) or `sports` | `make amazon ARGS=sports` |
+| [amazon.py](amazon.py) | Amazon reviews: `video_games` (default), `sports` or `grocery` | `make amazon ARGS=sports` |
 | [new_items.py](new_items.py) | Recommending items new to the catalog from their features (Amazon) | `make new-items` |
 | [item2vec_baseline.py](item2vec_baseline.py) | Item2Vec on baskets vs. histories, synthetic | |
 | [summary.py](summary.py) | One table across all studies run so far, for one metric | `make summary ARGS='"category precision"'` |

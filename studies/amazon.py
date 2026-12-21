@@ -1,14 +1,15 @@
 """Compare models on Amazon reviews: real data with no repeat purchases.
 
-Run with: uv run python studies/amazon.py [video_games | sports]
+Run with: uv run python studies/amazon.py [video_games | sports | grocery]
 Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
 Add --bias-sweep to also score models that have a popularity bias with it scaled down.
 
 A review of 4 or 5 stars counts as a positive interaction. Category is the second level of
-Amazon's category tree: the platform for video games (PC, PlayStation 4), and the kind of
-activity for sports and outdoors (Exercise & Fitness, Hunting & Fishing). The first run
-downloads two files to `data/`: about 115 MB for video games and 1.1 GB for sports, almost
-all of it item metadata.
+Amazon's category tree: the platform for video games (PC, PlayStation 4), the kind of
+activity for sports and outdoors (Exercise & Fitness, Hunting & Fishing), and the aisle for
+grocery (Beverages, Snack Foods). The first run downloads two files to `data/`: about
+115 MB for video games, 1.1 GB for sports and 390 MB for grocery, almost all of it item
+metadata. Each review is one event, so a re-bought grocery item only counts once.
 Source: Hou et al. (2024), "Bridging Language and Items for Retrieval and Recommendation",
 https://amazon-reviews-2023.github.io/. Cite it if you use the data.
 """
@@ -42,6 +43,7 @@ BASE_URL = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023"
 CATEGORIES = {
     "video_games": ("Video Games", "Video_Games"),
     "sports": ("Sports and Outdoors", "Sports_and_Outdoors"),
+    "grocery": ("Grocery", "Grocery_and_Gourmet_Food"),
 }
 MIN_RATING = 4
 MIN_ITEM_COUNT = 20

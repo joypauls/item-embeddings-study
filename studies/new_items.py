@@ -1,6 +1,6 @@
 """Recommend items that are new to the catalog, from their features alone.
 
-Run with: uv run python studies/new_items.py [video_games | sports]
+Run with: uv run python studies/new_items.py [video_games | sports | grocery]
 
 Items whose first review comes in the last `NEW_SHARE` of the data's time span are new: the
 models train on earlier events only, so they have never seen them. For each user who

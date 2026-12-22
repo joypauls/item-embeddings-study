@@ -208,3 +208,25 @@ Next idea for complements: Item2Vec trains two vectors per item, one as a target
 context, and we only export the first. In word embeddings, comparing a word's target vector
 with others' context vectors finds words that occur together rather than words that are
 alike. Scoring complements that way may work much better.
+
+### 2026-12-21: item-context neighbors, and a flaw in the complement measure
+
+Gensim now exports each item's context vector too, and studies rank a second set of
+neighbors by item vector against context vector. On Instacart (baskets) this looked like a
+big win: complement precision rose from 0.09 to 0.22, and same-aisle neighbors fell from 0.19
+to 0.06.
+
+Looking at examples changed the picture. The item-context neighbors are mostly staples that
+land in every cart: bananas, milk, blueberries, sparkling water. The ordinary neighbors hold
+the real complements: salsa and guacamole for tortilla chips, mustard for hot dog buns,
+marinara for spaghetti. A baseline that gives every item the ten best sellers as neighbors
+scores 0.38 on complement precision, above every model. So the measure mostly rewards
+popularity. Requiring a lift of 2 (bought together twice as often as chance) didn't fix it,
+because with one held-out basket per user, rare items appear in too few baskets for lift to
+mean anything.
+
+What we can say: item-context ranking finds items that co-occur, and ordinary ranking finds
+items that are alike plus the obvious pairings. Neither is measured well yet. A sounder test
+would build known complement pairs from association rules on a large set of baskets (pairs
+with high lift and enough support), then check which model's neighbors recover them.
+

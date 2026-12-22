@@ -134,3 +134,15 @@ def test_co_bought_precision() -> None:
     # a and b were bought together but share a category, so they are not complements.
     categories = np.array(["x", "x", "y", "y"])
     assert ev.co_bought_precision(neighbors, item_ids, baskets, categories) == 0.0
+
+
+def test_co_bought_precision_with_lift() -> None:
+    item_ids = pl.Series("item_id", ["a", "b", "c"])
+    # c is in every basket, so being bought with it says nothing; a and b only meet once.
+    baskets = pl.DataFrame(
+        {"basket_id": [1, 1, 1, 2, 2, 3, 3], "item_id": ["a", "b", "c", "a", "c", "b", "c"]}
+    )
+    neighbors = np.array([[1], [0], [0]])
+    assert ev.co_bought_precision(neighbors, item_ids, baskets) == 1.0
+    to_c = np.array([[2], [2], [0]])
+    assert ev.co_bought_precision(to_c, item_ids, baskets, min_lift=1.1) == 0.0

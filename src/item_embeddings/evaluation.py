@@ -98,6 +98,7 @@ def co_bought_precision(
     item_ids: pl.Series,
     baskets: pl.DataFrame,
     categories: np.ndarray | None = None,
+    min_lift: float = 0.0,
 ) -> float:
     """Share of neighbors bought in the same basket as their item, in `baskets`.
 
@@ -105,6 +106,10 @@ def co_bought_precision(
     with at least one other known item count, since the rest cannot score. With
     `categories`, a neighbor only counts if it is also in a different category than the
     item: bought together but not alike, which is what complements look like.
+
+    With `min_lift`, a pair only counts if it is bought together at least that many times
+    more often than the two items' popularity alone predicts. Without it, best sellers that
+    land in most baskets score well as everyone's neighbors.
     """
     index = pl.DataFrame({"item_id": item_ids, "row": np.arange(len(item_ids))})
     known = baskets.join(index, on="item_id").unique(["basket_id", "row"])
@@ -119,7 +124,13 @@ def co_bought_precision(
     together.eliminate_zeros()
     has_partner = np.diff(together.indptr) > 0
     rows = np.repeat(np.arange(len(item_ids)), neighbors.shape[1])
-    hits = np.asarray(together[rows, neighbors.ravel()]).reshape(neighbors.shape) > 0
+    counts = np.asarray(together[rows, neighbors.ravel()]).reshape(neighbors.shape)
+    hits = counts > 0
+    if min_lift > 0:
+        n_baskets = membership.shape[0]
+        per_item = np.asarray(membership.sum(axis=0)).ravel()
+        expected = per_item[:, None] * per_item[neighbors] / n_baskets
+        hits &= counts >= min_lift * expected
     if categories is not None:
         hits &= categories[neighbors] != categories[:, None]
     return float(hits[has_partner].mean())

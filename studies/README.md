@@ -66,6 +66,12 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
 - **complement prec**: the same, but a neighbor only counts if it is in a different
   category from the item: bought together but not alike, like pasta and pasta sauce. Needs
   baskets and categories. Read it next to category precision, which favors substitutes.
+  Both co-bought measures reward popularity: giving every item the ten best sellers as
+  neighbors scored about 0.38 on Instacart, more than any model. Compare models with each
+  other, not with an absolute bar.
+- **item-context** rows: for models that also learn a vector for each item as context
+  (Gensim), neighbors ranked by item vector against context vector. These find items that
+  occur with an item rather than items like it, but in practice lean toward best sellers.
 - **item similarity**: rank correlation between learned and true item similarity. Needs
   ground truth.
 - **user affinity**: rank correlation between scores and true user-item affinity,

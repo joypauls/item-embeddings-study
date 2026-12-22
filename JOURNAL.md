@@ -230,3 +230,53 @@ items that are alike plus the obvious pairings. Neither is measured well yet. A 
 would build known complement pairs from association rules on a large set of baskets (pairs
 with high lift and enough support), then check which model's neighbors recover them.
 
+
+### 2026-12-21: known complement pairs, and is a complement model worth it?
+
+We built an answer key from association rules on 60,000 Instacart users the models never saw
+(about 975,000 orders). A known complement pair needs at least 30 shared orders, a lift of at
+least 3, and different aisles; about 5,800 of 13,500 products have at least one. Then we
+checked what share of each product's known complements (up to 10) appear in its 10 nearest
+neighbors. Nothing was retrained.
+
+Counting beats every embedding. Raw "most often bought together" counts from the training
+orders recovered 0.19 of known complements overall, and lift-based association rules 0.14.
+The best embedding approach, Gensim's item-context ranking, recovered 0.11. Ordinary
+neighbors from every model recovered 0.05 to 0.08, below a baseline that gives every product
+the ten best sellers (0.11).
+
+The answer key breaks for rare products. Only best sellers can reach 30 shared orders with a
+rare product, so the best-sellers baseline scores 0.44 on the rarest third. On the most popular
+third, where best sellers score only 0.02, association rules (0.125) and raw counts (0.118)
+still beat item-context ranking (0.098), which beats ordinary neighbors (about 0.07).
+
+A model built for complements, such as two-tower on baskets with separate item and
+"goes with" vectors and a popularity bias, would at best match counting where counts are
+reliable. Its only likely advantage is rare and new products, which this answer key can't
+measure. So we're not building one yet. First the rare-product measurement needs fixing:
+an answer key from all other users with a lower support bar, or curated pairs. For now:
+association rules for products with enough sales, and item-context embeddings as a fallback.
+
+### 2026-12-21: cart completion, where embeddings win
+
+Two follow-ups on Instacart, no new models except one Gensim retrain.
+
+Drawing Gensim's negatives in proportion to true popularity (exponent 1 instead of 0.75)
+should, in theory, make item-context scores track lift. It made them slightly worse on the
+known-pairs test (0.098 vs 0.114).
+
+Then a cart-completion test: hide one item from each of about 18,700 held-out orders and rank
+every other product for the rest of the cart. This is the question pairwise counting handles
+worst, since it can't combine evidence across several items well. Two-tower trained on baskets,
+scoring the cart's mean vector with cosine plus its popularity bias, hit the hidden item in
+the top 10 for 13.0% of orders. Summed co-occurrence counts got 10.5%, and best sellers 7.8%.
+It also won on hidden items from an aisle not already in the cart (7.8% vs 6.5%), the
+complement case. Two-tower on histories (12.5%) and recent two-tower (12.1%) were close
+behind. Without the bias, two-tower dropped below counting overall but became the best on
+rare hidden items: the same dial as elsewhere. Gensim, which has no popularity term, lost to
+best sellers.
+
+So for "what goes with this one product", counting is hard to beat on popular products. For
+"what completes this cart", two-tower on baskets beats it by about a quarter. The next
+model to try gives two-tower a separate "goes with" vector per item, so that a cart can point
+at complements that don't resemble its items.

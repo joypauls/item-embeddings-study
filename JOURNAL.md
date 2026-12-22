@@ -280,3 +280,20 @@ So for "what goes with this one product", counting is hard to beat on popular pr
 "what completes this cart", two-tower on baskets beats it by about a quarter. The next
 model to try gives two-tower a separate "goes with" vector per item, so that a cart can point
 at complements that don't resemble its items.
+
+### 2026-12-21: a separate "goes with" vector
+
+[ComplementTwoTower](src/item_embeddings/models/complement_two_tower.py) is two-tower on
+baskets with two vectors per item: one for when the item is in the cart, and one for when it's
+a candidate. The idea was that chips could point toward salsa without the two looking alike.
+One run on Instacart.
+
+It tied two-tower on baskets at cart completion (13.1% vs 13.0%), and its lead on hidden items
+from an aisle not in the cart (8.2% vs 7.8%) is within noise for one seed. On single-product
+known pairs it was slightly worse (0.066 vs 0.076). With a popularity bias and a cart averaged
+over several items, two-tower's single vector already represents "goes with" well enough.
+
+We didn't carry the change over to the feature two-tower, since it didn't help here. Where
+complements stand: association rules for "goes with this product" on popular products, and
+two-tower trained on baskets for "completes this cart", which beats counting by about a
+quarter. A dedicated complement model hasn't earned its place.

@@ -136,6 +136,29 @@ def test_co_bought_precision() -> None:
     assert ev.co_bought_precision(neighbors, item_ids, baskets, categories) == 0.0
 
 
+def test_cart_hits() -> None:
+    item_ids = pl.Series("item_id", ["a", "b", "c", "d"])
+    # Basket 2 has one known item, so it cannot be a cart.
+    baskets = pl.DataFrame({"basket_id": [1, 1, 1, 2, 2], "item_id": ["a", "b", "c", "d", "x"]})
+    categories = np.array(["x", "x", "y", "y"])
+    carts = ev.held_out_carts(baskets, item_ids, categories)
+    assert len(carts.hidden) == 1
+    hidden = carts.hidden[0]
+    assert sorted([*carts.items.indices, hidden]) == [0, 1, 2]
+    assert carts.new_category[0] == (hidden == 2)
+
+    # Scores that rank the hidden item last of the items not in the cart.
+    def score(rows: slice) -> np.ndarray:
+        scores = np.ones((1, 4))
+        scores[0, hidden] = 0
+        return scores
+
+    # Items in the cart never count, so with k = 1 the top item is d, and with k = 2 the
+    # hidden item is found.
+    assert ev.cart_hits(carts, score, k=1)["cart hits"] == 0.0
+    assert ev.cart_hits(carts, score, k=2)["cart hits"] == 1.0
+
+
 def test_co_bought_precision_with_lift() -> None:
     item_ids = pl.Series("item_id", ["a", "b", "c"])
     # c is in every basket, so being bought with it says nothing; a and b only meet once.

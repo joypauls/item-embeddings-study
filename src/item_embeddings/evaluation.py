@@ -5,6 +5,7 @@ User-level functions work on (users, items) matrices whose rows and columns foll
 held-out interactions.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -111,17 +112,8 @@ def co_bought_precision(
     more often than the two items' popularity alone predicts. Without it, best sellers that
     land in most baskets score well as everyone's neighbors.
     """
-    index = pl.DataFrame({"item_id": item_ids, "row": np.arange(len(item_ids))})
-    known = baskets.join(index, on="item_id").unique(["basket_id", "row"])
-    basket_codes = known["basket_id"].rank("dense").to_numpy() - 1
-    membership = csr_array(
-        (np.ones(len(known)), (basket_codes, known["row"].to_numpy())),
-        shape=(int(basket_codes.max()) + 1 if len(known) else 0, len(item_ids)),
-    )
-    together = (membership.T @ membership).tolil()
-    together.setdiag(0)
-    together = together.tocsr()
-    together.eliminate_zeros()
+    membership = basket_membership(baskets, item_ids)
+    together = bought_together(membership)
     has_partner = np.diff(together.indptr) > 0
     rows = np.repeat(np.arange(len(item_ids)), neighbors.shape[1])
     counts = np.asarray(together[rows, neighbors.ravel()]).reshape(neighbors.shape)
@@ -134,6 +126,114 @@ def co_bought_precision(
     if categories is not None:
         hits &= categories[neighbors] != categories[:, None]
     return float(hits[has_partner].mean())
+
+
+def basket_membership(baskets: pl.DataFrame, item_ids: pl.Series) -> csr_array:
+    """A (baskets, items) matrix of ones for the items of `item_ids` in each basket.
+
+    `baskets` has item_id and basket_id. Items not in `item_ids` are dropped, and so are
+    baskets with none of them.
+    """
+    index = pl.DataFrame({"item_id": item_ids, "column": np.arange(len(item_ids))})
+    known = baskets.join(index, on="item_id").unique(["basket_id", "column"])
+    rows = known["basket_id"].rank("dense").to_numpy() - 1
+    return csr_array(
+        (np.ones(len(known)), (rows, known["column"].to_numpy())),
+        shape=(int(rows.max()) + 1 if len(known) else 0, len(item_ids)),
+    )
+
+
+def bought_together(membership: csr_array) -> csr_array:
+    """An (items, items) matrix of how many baskets hold each pair of distinct items."""
+    together = (membership.T @ membership).tolil()
+    together.setdiag(0)
+    together = together.tocsr()
+    together.eliminate_zeros()
+    return together
+
+
+# Completing a basket
+
+
+@dataclass(frozen=True)
+class Carts:
+    """Baskets with one item hidden: can a model guess the missing item from the rest?
+
+    `items` is a (carts, items) matrix of the items left in each cart, and `hidden` the
+    column of each hidden item. `new_category` marks carts whose hidden item is in a
+    category none of the cart's items are in, or is None without categories.
+    """
+
+    items: csr_array
+    hidden: np.ndarray
+    new_category: np.ndarray | None
+
+
+def held_out_carts(
+    baskets: pl.DataFrame,
+    item_ids: pl.Series,
+    categories: np.ndarray | None = None,
+    max_carts: int = 20_000,
+    seed: int = 0,
+) -> Carts:
+    """Hide one random known item from each basket with at least two known items.
+
+    `baskets` has item_id and basket_id, typically the held-out ones. Keeps at most
+    `max_carts` baskets, chosen at random.
+    """
+    rng = np.random.default_rng(seed)
+    membership = basket_membership(baskets, item_ids)
+    sizes = np.diff(membership.indptr)
+    kept = np.flatnonzero(sizes >= 2)
+    if len(kept) > max_carts:
+        kept = np.sort(rng.choice(kept, max_carts, replace=False))
+    membership = membership[kept]
+    sizes = sizes[kept]
+    # Pick one stored entry per row to hide.
+    hide = membership.indptr[:-1] + rng.integers(0, sizes)
+    hidden = membership.indices[hide]
+    data = np.ones(len(membership.indices))
+    data[hide] = 0
+    cart_items = csr_array((data, membership.indices, membership.indptr), shape=membership.shape)
+    cart_items.eliminate_zeros()
+
+    new_category = None
+    if categories is not None:
+        codes = np.unique(categories, return_inverse=True)[1]
+        rows = np.repeat(np.arange(len(kept)), np.diff(cart_items.indptr))
+        in_cart = rows * (codes.max() + 1) + codes[cart_items.indices]
+        hidden_key = np.arange(len(kept)) * (codes.max() + 1) + codes[hidden]
+        new_category = ~np.isin(hidden_key, in_cart)
+    return Carts(cart_items, hidden, new_category)
+
+
+def cart_hits(
+    carts: Carts, score: Callable[[slice], np.ndarray], k: int, chunk_size: int = 2_000
+) -> dict[str, float]:
+    """Share of carts whose hidden item is in the top k, never counting items in the cart.
+
+    `score(rows)` returns dense scores for the carts in `rows`, a slice of `carts.items`.
+    Carts are scored in chunks to keep memory low.
+    """
+    n_carts = len(carts.hidden)
+    hits = np.zeros(n_carts, dtype=bool)
+    for start in range(0, n_carts, chunk_size):
+        rows = slice(start, start + chunk_size)
+        scores = np.array(score(rows), dtype=np.float64)
+        in_cart = carts.items[rows].tocoo()
+        scores[in_cart.row, in_cart.col] = -np.inf
+        top = np.argpartition(-scores, k - 1, axis=1)[:, :k]
+        hits[rows] = (top == carts.hidden[rows, None]).any(axis=1)
+    metrics = {"cart hits": float(hits.mean()) if n_carts else np.nan}
+    if carts.new_category is not None and carts.new_category.any():
+        metrics["cart hits new category"] = float(hits[carts.new_category].mean())
+    return metrics
+
+
+def cart_vectors(carts: Carts, rows: slice, item_vectors: np.ndarray) -> np.ndarray:
+    """The mean of the vectors of the items in each cart in `rows`."""
+    items = carts.items[rows]
+    return items @ item_vectors / np.maximum(items.sum(axis=1), 1)[:, None]
 
 
 def neighbor_overlap(a: np.ndarray, b: np.ndarray) -> float:

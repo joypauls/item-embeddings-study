@@ -96,6 +96,12 @@ def run_study(
             rows.append({"model": model, "seed": seed, "metric": metric, "value": float(value)})
 
     groups = ev.popularity_groups(data.popularity)
+    carts = None
+    if "basket_id" in held_out.columns:
+        categories = None
+        if dataset.items is not None:
+            categories = _lookup(dataset.items, data.item_ids, "category")
+        carts = ev.held_out_carts(held_out, data.item_ids, categories)
     reference_neighbors: dict[int, np.ndarray] = {}
     reused: list[str] = []
     variants: list[str] = []
@@ -172,6 +178,8 @@ def run_study(
                             crossed, data.item_ids, held_out, categories
                         )
                 record(variant, seed, metrics)
+            if carts is not None:
+                record(model_name, seed, _cart_metrics(carts, embeddings, vectors, k))
             if seed in reference_neighbors:
                 overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)
                 record(model_name, seed, {"neighbor overlap": overlap})
@@ -192,6 +200,20 @@ def run_study(
         record(baseline, None, _retrieval_metrics(scores, data, k))
         if detailed:
             record(baseline, None, _group_recall(scores, data, groups, k))
+    cart_baselines = []
+    if carts is not None:
+        # Best sellers, and the items most often bought with the cart's items in training.
+        together = ev.bought_together(ev.basket_membership(train, data.item_ids))
+        popularity = data.popularity.astype(np.float64)
+        cart_scores = {
+            "best sellers": lambda rows: np.broadcast_to(
+                popularity, (len(carts.hidden[rows]), len(popularity))
+            ),
+            "bought together": lambda rows: (carts.items[rows] @ together).toarray(),
+        }
+        for baseline, score in cart_scores.items():
+            record(baseline, None, ev.cart_hits(carts, score, k))
+            cart_baselines.append(baseline)
 
     results = pl.DataFrame(rows, schema_overrides={"seed": pl.Int64})
     unit = "basket" if "basket_id" in dataset.events.columns else "event"
@@ -228,8 +250,18 @@ def run_study(
             notes.append(f"Always guessing the most common category gives {most_common:.3f}.")
     if any(getattr(m, "uses_item_features", False) for m in models.values()):
         notes.append("Models that use item features see the category: ignore their category prec.")
+    if carts is not None:
+        facts["Carts"] = (
+            f"{len(carts.hidden):,} held-out baskets with at least two known items, one hidden"
+        )
     _print_report(
-        name, facts, results, [*models, *context_variants], [*variants, *baselines], k, notes
+        name,
+        facts,
+        results,
+        [*models, *context_variants],
+        [*variants, *baselines, *cart_baselines],
+        k,
+        notes,
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -243,6 +275,26 @@ def run_study(
     path.write_text(json.dumps(report, indent=2, default=str) + "\n")
     print(f"\nSaved to {path}")
     return results
+
+
+def _cart_metrics(
+    carts: ev.Carts, embeddings: pl.DataFrame, vectors: np.ndarray, k: int
+) -> dict[str, float]:
+    """Hit rate at completing held-out carts, scoring items against the cart's mean vector.
+
+    The cart uses the `cart` vectors if the model has them, otherwise the item vectors.
+    Scores add the bias, if any.
+    """
+    cart = vectors
+    if "cart" in embeddings.columns:
+        cart = embeddings["cart"].to_numpy()
+        cart = cart / np.linalg.norm(cart, axis=1, keepdims=True)
+    bias = embeddings["bias"].to_numpy() if "bias" in embeddings.columns else 0.0
+
+    def score(rows: slice) -> np.ndarray:
+        return ev.cart_vectors(carts, rows, cart) @ vectors.T + bias
+
+    return ev.cart_hits(carts, score, k)
 
 
 def _retrieval_metrics(scores: np.ndarray, data: ev.RetrievalData, k: int) -> dict[str, float]:
@@ -440,6 +492,8 @@ def _print_report(
 
     by_popularity = {f"recall {g}": f"recall {g}" for g in ("popular", "middle", "rare")}
     by_popularity |= {f"category {g}": f"category {g}" for g in ("popular", "middle", "rare")}
+    cart = {"cart hits": "hit rate", "cart hits new category": "new category"}
+    table(f"Completing a held-out basket @{k}", cart, [*models, *baselines])
     table("New items by popularity", by_popularity, [*models, *baselines])
     probes = ("category probe", "popularity probe", "true vector probe")
     table("What linear probes can read from the embeddings", {p: p for p in probes}, models)

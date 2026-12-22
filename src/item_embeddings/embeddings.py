@@ -34,18 +34,25 @@ def embedding_frame(
     vectors: np.ndarray,
     bias: np.ndarray | None = None,
     context: np.ndarray | None = None,
+    cart: np.ndarray | None = None,
 ) -> pl.DataFrame:
     """Build an embeddings frame. Row i of `vectors` belongs to `item_ids[i]`.
 
     `context` is optional: a second vector per item from models that learn one for items
     as context, such as skip-gram. Comparing an item's vector with others' context vectors
     finds items that occur with it, rather than items like it.
+
+    `cart` is optional: the vector a model uses for an item when it is already in a cart
+    or history. A cart is the mean of these vectors, scored against `embedding`. Without
+    this column, a cart is the mean of the items' `embedding` vectors.
     """
     columns = {"item_id": item_ids, "embedding": vectors.astype(np.float32)}
     if bias is not None:
         columns["bias"] = bias.astype(np.float32)
     if context is not None:
         columns["context"] = context.astype(np.float32)
+    if cart is not None:
+        columns["cart"] = cart.astype(np.float32)
     return pl.DataFrame(columns).sort("item_id")
 
 

@@ -40,7 +40,12 @@ def test_study_skips_ease_above_the_item_limit(
         "s", dataset, models, seeds=[0], ease_max_items=10, output_dir=tmp_path, cache_dir=None
     )
     assert "ease" not in set(results["model"])
-    assert "over ease_max_items=10" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "over ease_max_items=10" in out
+    # Synthetic data has baskets, so models and two baselines complete held-out carts.
+    carts = results.filter(pl.col("metric") == "cart hits")
+    assert set(carts["model"]) == {"a", "best sellers", "bought together"}
+    assert "Completing a held-out basket" in out
 
 
 def test_study_reuses_cached_embeddings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

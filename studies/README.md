@@ -81,6 +81,24 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
   equally good models can still differ, so this is not a quality score.
 - **seconds**: training time, with one measurement per seed, including data preparation inside `fit`.
 
+## Completing a held-out basket
+
+Shown for data with baskets. Each held-out basket with at least two known items has one
+random item hidden, and the rest is the cart (at most 20,000 carts, the same for every
+model). A model scores items against the mean of the cart's unit vectors, plus its bias,
+and items already in the cart never count. A model that returns a `cart` column, such as
+the complement two-tower, uses those vectors for the cart instead.
+
+- **hit rate**: share of carts whose hidden item is in the top k.
+- **new category**: the same, for carts whose hidden item is in a category nothing in the
+  cart belongs to. This is the closest the studies get to "what goes with this," and it
+  does not depend on a single item's neighbors. Needs categories.
+
+Two baselines show the bar: **best sellers**, and **bought together**, which scores items
+by how many training baskets held them with each item in the cart. Unlike co-bought
+precision, best sellers do not beat the models here: on Instacart, two-tower models
+trained on baskets did best.
+
 ## Detailed output
 
 Run a study with `--detailed`, or pass `detailed=True` to `run_study`, to add three tables.

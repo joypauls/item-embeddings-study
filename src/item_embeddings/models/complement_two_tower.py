@@ -12,7 +12,7 @@ Chips can then point toward salsa without the two looking alike. Everything else
 bias, and the loss is a sampled softmax. It trains on baskets by default.
 
 `fit` returns the "goes with" vectors as the embeddings, with the bias, and the cart vectors
-in the `context` column. It also returns user vectors, built from cart vectors.
+in the `cart` column. It also returns user vectors, built from cart vectors.
 """
 
 from collections import Counter
@@ -79,7 +79,7 @@ class ComplementTwoTower:
                 item_ids,
                 network.targets.weight.detach().cpu().numpy(),
                 bias - bias.mean(),
-                context=network.embeddings.weight.detach().cpu().numpy(),
+                cart=network.embeddings.weight.detach().cpu().numpy(),
             ),
             users=pl.DataFrame({"user_id": users["user_id"], "embedding": user_vectors}),
         )

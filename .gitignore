@@ -1,5 +1,4 @@
 .DS_Store
-data
 outputs
 
 # Byte-compiled / optimized / DLL files
@@ -229,7 +228,8 @@ __marimo__/
 # Project: datasets, model artifacts, and experiment outputs
 # Directories are anchored to the repo root so that packages such as
 # src/item_embeddings/data/ are not ignored.
-/data/
+/data/*
+!/data/.gitkeep
 /models/
 /checkpoints/
 /outputs/

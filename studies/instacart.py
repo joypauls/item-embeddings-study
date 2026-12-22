@@ -1,8 +1,7 @@
 """Compare models on Instacart grocery orders: real consumer baskets, for complements.
 
 Run with: uv run python studies/instacart.py
-Add --detailed for more measures of embedding quality, and --bias-sweep to also score
-models that have a popularity bias with it scaled down.
+Flags: --detailed, --fast, --bias-sweep (see studies/README.md).
 
 The data must be downloaded by hand, because Kaggle requires an account and accepting the
 competition rules:
@@ -15,11 +14,9 @@ competition rules:
 
 The data is for non-commercial use under the competition rules; don't redistribute it.
 
-Each order is a basket, and an item's category is its aisle. "category prec" (neighbors in
-the same aisle) reads as substitutes, and "complement prec" (neighbors bought in the same
-held-out basket but from a different aisle) as complements. Orders have no dates, only the
-days since the user's previous order, so timestamps are rebuilt from those. Only the
-fast models are included, and users are sampled to keep runs short.
+Each order is a basket and an item's category is its aisle. Orders have no dates, only the
+days since the user's previous order, so timestamps are rebuilt from those. Users are
+sampled and only fast models are included, to keep runs short.
 """
 
 import sys

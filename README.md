@@ -4,14 +4,10 @@ A starting point for learning item embeddings from user behavior: vectors that p
 items close together when the same users interact with them. Fork it, point it at your own
 data, and try your own variations.
 
-It includes readable PyTorch implementations of Item2Vec and several alternatives (two-tower
-models, SASRec, LightGCN, and matrix factorization), with Gensim's Item2Vec as a benchmark.
-It also has synthetic data, studies on public datasets, and a way to compare models. It is
-**not production code**: it favors clarity over speed and scale, and runs in memory on one
-machine.
-
-What we have learned so far about each model's strengths and weaknesses is in
-[JOURNAL.md](JOURNAL.md).
+It has readable PyTorch versions of Item2Vec, two-tower models, SASRec, LightGCN and matrix
+factorization, with Gensim's Item2Vec as a benchmark, plus synthetic data and studies on
+public datasets. It's an experiment, not production code: everything runs in memory on one
+machine. What we've learned so far is in [JOURNAL.md](JOURNAL.md).
 
 ## Quick start
 
@@ -26,18 +22,13 @@ uv run python studies/item2vec_baseline.py
 This trains the models on synthetic data and prints a comparison. Add `--detailed` to any
 study (or `ARGS=--detailed` to a `make` target) for more measures of embedding quality.
 
-Studies cache each model's trained embeddings in `output/cache/`, so rerunning a study only
-retrains models whose settings, training data, or source file changed. That makes it quick
-to work on one model and compare it with the rest. Delete the folder to retrain everything.
-Add `--fast` to skip the slowest models while iterating.
+Studies cache trained embeddings in `output/cache/`, so a rerun only retrains models whose
+settings, data or source file changed. Delete the folder to retrain everything, and add
+`--fast` to skip the slowest models.
 
-Three studies download real data: [online_retail.py](studies/online_retail.py) (orders with
-baskets, many repeat purchases), [movielens.py](studies/movielens.py) (ratings), and
-[amazon.py](studies/amazon.py) (reviews, no repeats, three product categories). A fourth,
-[instacart.py](studies/instacart.py) (consumer grocery baskets), needs a manual download from
-Kaggle; the file explains how.
-[studies/README.md](studies/README.md) lists every study and explains how to read the
-output, and `make summary` compares models across all the studies you have run.
+[studies/README.md](studies/README.md) lists the other studies (MovieLens, Online Retail,
+Amazon reviews, Instacart) and explains the output. `make summary` compares models across
+every study you've run.
 
 ## Use your own data
 
@@ -111,20 +102,20 @@ Item2Vec can learn from two kinds of context, and you choose one:
 
 The other models take the same `sequences` option but have no window:
 
-| Model                                                                 | What it is                                                                                        |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| [`Item2Vec`](src/item_embeddings/models/item2vec.py)                  | The canonical version: skip-gram with negative sampling                                           |
-| [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | The same training signal, with one shared embedding matrix, a bias, and better sampling           |
-| [`TwoTower`](src/item_embeddings/models/two_tower.py)                 | Beyond Item2Vec: predicts a user's items from their other items, and learns popularity separately |
-| [`SASRec`](src/item_embeddings/models/sasrec.py) | Like two-tower, but a small transformer reads the user's recent items in order |
-| [`RecentTwoTower`](src/item_embeddings/models/recent_two_tower.py) | Two-tower whose user is a recency-weighted mean of their last items, trained to predict the next one |
-| [`LightGCN`](src/item_embeddings/models/lightgcn.py) | Smooths user and item vectors over the user-item graph; trained with BPR |
-| [`FeatureTwoTower`](src/item_embeddings/models/feature_two_tower.py) | Two-tower whose item vectors also come from item features, so new and rare items borrow from similar ones |
-| [`RecentFeatureTwoTower`](src/item_embeddings/models/recent_feature_two_tower.py) | Feature-based items with a recency-weighted user: the two best two-tower variations combined |
-| [`ComplementTwoTower`](src/item_embeddings/models/complement_two_tower.py) | Two-tower with separate cart and "goes with" vectors per item, for complements (tied plain two-tower on Instacart) |
-| [`PureSVD`](src/item_embeddings/models/pure_svd.py) | A truncated SVD of the user-item matrix: no training loop, a linear baseline as embeddings |
-| [`IALS`](src/item_embeddings/models/ials.py) | Implicit alternating least squares: matrix factorization that also pushes down every unobserved pair |
-| [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py)     | Gensim's Item2Vec, as a benchmark                                                                 |
+| Model | What it is |
+| --- | --- |
+| [`Item2Vec`](src/item_embeddings/models/item2vec.py) | Skip-gram with negative sampling, the canonical version |
+| [`GensimItem2Vec`](src/item_embeddings/models/item2vec_gensim.py) | Gensim's Item2Vec, as a benchmark |
+| [`EnhancedItem2Vec`](src/item_embeddings/models/item2vec_enhanced.py) | Item2Vec with one shared matrix, a bias and better sampling |
+| [`TwoTower`](src/item_embeddings/models/two_tower.py) | Predicts a user's items from their other items, with a separate popularity bias |
+| [`RecentTwoTower`](src/item_embeddings/models/recent_two_tower.py) | Two-tower with a recency-weighted user, trained to predict the next item |
+| [`FeatureTwoTower`](src/item_embeddings/models/feature_two_tower.py) | Two-tower whose items also use features, so new items get vectors |
+| [`RecentFeatureTwoTower`](src/item_embeddings/models/recent_feature_two_tower.py) | The two above combined |
+| [`ComplementTwoTower`](src/item_embeddings/models/complement_two_tower.py) | Two-tower with separate cart and "goes with" vectors |
+| [`SASRec`](src/item_embeddings/models/sasrec.py) | A small transformer over the user's recent items |
+| [`LightGCN`](src/item_embeddings/models/lightgcn.py) | Smooths vectors over the user-item graph |
+| [`PureSVD`](src/item_embeddings/models/pure_svd.py) | Truncated SVD of the user-item matrix |
+| [`IALS`](src/item_embeddings/models/ials.py) | Implicit alternating least squares |
 
 Then copy the study closest to your data, [online_retail.py](studies/online_retail.py)
 (with baskets) or [movielens.py](studies/movielens.py) (without), and replace its

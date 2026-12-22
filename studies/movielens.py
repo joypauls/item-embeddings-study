@@ -1,9 +1,8 @@
 """Compare models on MovieLens, as an example of real data without baskets.
 
 Run with: uv run python studies/movielens.py
-Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
-Add --bias-sweep to also score models that have a popularity bias with it scaled down.
-or, for the larger MovieLens 1M (one seed, several minutes): add 1m.
+Add 1m for MovieLens 1M (one seed, several minutes).
+Flags: --detailed, --fast, --bias-sweep (see studies/README.md).
 
 The first run downloads the dataset (about 5 MB) to `data/`. See its terms of use at
 https://files.grouplens.org/datasets/movielens/ (ml-100k-README.txt or

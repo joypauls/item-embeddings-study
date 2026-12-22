@@ -12,17 +12,20 @@
 | [item2vec_baseline.py](item2vec_baseline.py) | Item2Vec on baskets vs. histories, synthetic | |
 | [summary.py](summary.py) | One table across all studies run so far, for one metric | `make summary ARGS='"category precision"'` |
 
-Pass `--detailed` to any comparison study, through `ARGS` with make, for the extra tables
-described below. Pass `--fast` to leave out the slowest models (SASRec, canonical Item2Vec
-and LightGCN) while iterating. Pass `--bias-sweep` to also score models that return a popularity
-bias (two-tower and its variants) with the bias scaled to 0.5, 0.25 and 0. The extra rows
-show how much rare-item recall is available by de-emphasizing popularity, without retraining. Findings so far are in the [journal](../JOURNAL.md).
+Flags, passed through `ARGS` with make:
+
+- `--detailed`: the extra tables described below.
+- `--fast`: leave out the slowest models (SASRec, canonical Item2Vec, LightGCN).
+- `--bias-sweep`: also score two-tower models with their popularity bias scaled to 0.5,
+  0.25 and 0, to see how much rare-item recall you get without retraining.
+
+Findings so far are in the [journal](../JOURNAL.md).
 
 # Reading a study
 
-`run_study` trains every model on the same data and prints two tables. All scores are
-between 0 and 1 except correlations, which can be negative. Higher is better, apart from
-overlap and time. Values for every seed, and all model settings, are saved to `output/`.
+`run_study` trains every model on the same data and prints a few tables. Higher is better,
+except for overlap and time. Every seed's values and the model settings are saved to
+`output/`.
 
 ## Held-out retrieval
 
@@ -46,14 +49,10 @@ Each is reported for three sets of candidates:
 If users never repeat an item, as in MovieLens, there are no "seen" results. Read "new" in
 that case, because "all" spends top-k places on items the user already has.
 
-The baselines rank by overall popularity, by the user's own past counts (ties broken by
-popularity), and at random. The fourth, EASE, is a linear recommender that is simple but
-hard to beat. It produces no embeddings, so it only appears in this table. If it wins by a
-lot and you only need recommendations, you may not need embeddings.
-
-EASE gets slow and memory-hungry with many items, so it is skipped above
-`ease_max_items` (10,000 by default), and the report says so. Its one setting is
-`ease_regularization`, which is worth tuning on your data.
+The baselines rank by popularity, by the user's own past counts (ties broken by
+popularity), and at random. EASE is a linear recommender that's simple and hard to beat. It
+makes no embeddings, so it only shows up here, and it's skipped above `ease_max_items`
+(10,000 by default) because it gets slow and memory-hungry.
 
 ## Embedding quality and cost
 
@@ -63,15 +62,12 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
   are substitutes."
 - **co-bought prec**: share of an item's k nearest neighbors bought in the same held-out
   basket as it, counting only items bought with something else. Needs baskets.
-- **complement prec**: the same, but a neighbor only counts if it is in a different
-  category from the item: bought together but not alike, like pasta and pasta sauce. Needs
-  baskets and categories. Read it next to category precision, which favors substitutes.
-  Both co-bought measures reward popularity: giving every item the ten best sellers as
-  neighbors scored about 0.38 on Instacart, more than any model. Compare models with each
-  other, not with an absolute bar.
-- **item-context** rows: for models that also learn a vector for each item as context
-  (Gensim), neighbors ranked by item vector against context vector. These find items that
-  occur with an item rather than items like it, but in practice lean toward best sellers.
+- **complement prec**: the same, but only neighbors from a different category count, like
+  pasta and sauce. Needs baskets and categories. Both co-bought measures reward popularity:
+  giving every item the ten best sellers scored 0.38 on Instacart, above every model.
+- **item-context** rows: Gensim's neighbors ranked by item vector against context vector.
+  These find items that occur together rather than items that are alike, but they lean
+  toward best sellers.
 - **item similarity**: rank correlation between learned and true item similarity. Needs
   ground truth.
 - **user affinity**: rank correlation between scores and true user-item affinity,
@@ -83,21 +79,18 @@ EASE gets slow and memory-hungry with many items, so it is skipped above
 
 ## Completing a held-out basket
 
-Shown for data with baskets. Each held-out basket with at least two known items has one
-random item hidden, and the rest is the cart (at most 20,000 carts, the same for every
-model). A model scores items against the mean of the cart's unit vectors, plus its bias,
-and items already in the cart never count. A model that returns a `cart` column, such as
-the complement two-tower, uses those vectors for the cart instead.
+Only for data with baskets. One random item is hidden from each held-out basket with at
+least two known items (up to 20,000 baskets), and the model ranks items for the rest of the
+cart: the mean of the cart's unit vectors, plus the bias if there is one. Items already in
+the cart don't count. A model that returns a `cart` column, like the complement two-tower,
+uses those vectors for the cart.
 
 - **hit rate**: share of carts whose hidden item is in the top k.
-- **new category**: the same, for carts whose hidden item is in a category nothing in the
-  cart belongs to. This is the closest the studies get to "what goes with this," and it
-  does not depend on a single item's neighbors. Needs categories.
+- **new category**: the same, for hidden items from a category not already in the cart.
+  Needs categories.
 
-Two baselines show the bar: **best sellers**, and **bought together**, which scores items
-by how many training baskets held them with each item in the cart. Unlike co-bought
-precision, best sellers do not beat the models here: on Instacart, two-tower models
-trained on baskets did best.
+The baselines are best sellers and "bought together", which scores items by how often they
+shared a training basket with each item in the cart.
 
 ## Detailed output
 
@@ -144,9 +137,5 @@ where it doesn't show in nearest neighbors.
 - Only users with enough baskets (or events) are evaluated: more than twice
   `n_held_out`, since validation and test each take that many and one must remain for
   training.
-- Evaluation holds dense user-by-item and item-by-item matrices in memory. Users are
-  sampled down to `max_users`, but for catalogs beyond roughly 10,000 items you will want
-  to process them in chunks.
-- Gensim and the canonical model differ on very popular items. On synthetic data with
-  basket training, the 10 most popular items had about 50% same-category neighbors in the
-  canonical model and 80% in Gensim, with equal averages overall. The cause is unknown.
+- Evaluation keeps dense user-by-item and item-by-item matrices in memory. Past about
+  10,000 items, lower `max_users` or process them in chunks.

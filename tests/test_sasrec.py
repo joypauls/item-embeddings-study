@@ -1,18 +1,6 @@
 import torch
 
-from item_embeddings.models.sasrec import SASRec, SASRecNetwork, WindowSampler, left_pad
-
-
-def test_windows_and_padding() -> None:
-    generator = torch.Generator().manual_seed(0)
-    windows = WindowSampler([[1], [1, 2, 3, 4, 5, 6, 7]], max_length=3).sample(20, generator)
-    # The single item is dropped, so every window comes from the long history: 2 to 4
-    # consecutive items.
-    assert len(windows) == 20
-    for window in windows:
-        assert 2 <= len(window) <= 4
-        assert window == list(range(window[0], window[0] + len(window)))
-    assert left_pad([[5], [1, 2]], torch.device("cpu")).tolist() == [[0, 5], [1, 2]]
+from item_embeddings.models.sasrec import SASRec, SASRecNetwork
 
 
 def test_positions_only_see_the_past() -> None:

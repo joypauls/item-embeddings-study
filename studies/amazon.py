@@ -1,8 +1,7 @@
 """Compare models on Amazon reviews: real data with no repeat purchases.
 
 Run with: uv run python studies/amazon.py [video_games | sports | grocery]
-Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
-Add --bias-sweep to also score models that have a popularity bias with it scaled down.
+Flags: --detailed, --fast, --bias-sweep (see studies/README.md).
 
 A review of 4 or 5 stars counts as a positive interaction. Category is the second level of
 Amazon's category tree: the platform for video games (PC, PlayStation 4), the kind of

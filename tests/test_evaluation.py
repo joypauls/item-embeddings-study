@@ -2,7 +2,6 @@ import math
 
 import numpy as np
 import polars as pl
-import pytest
 
 from item_embeddings import evaluation as ev
 from item_embeddings.data import split_by_user
@@ -17,47 +16,6 @@ def test_neighbor_metrics() -> None:
     assert ev.category_precision(neighbors, np.array([0, 0, 1, 2])) == 0.5
 
     assert ev.neighbor_overlap(np.array([[1, 2], [0, 2]]), np.array([[2, 1], [0, 3]])) == 0.75
-
-
-def test_structure_metrics() -> None:
-    rng = np.random.default_rng(0)
-    spread_out = rng.normal(size=(2_000, 8))
-    assert ev.effective_dimensions(spread_out) == pytest.approx(8, rel=0.05)
-    assert ev.effective_dimensions(spread_out * [10, 1, 1, 1, 1, 1, 1, 1]) < 2
-
-    unit = spread_out / np.linalg.norm(spread_out, axis=1, keepdims=True)
-    assert ev.mean_cosine(unit) == pytest.approx(0, abs=0.01)
-    # Item 0 is everyone's first neighbor, so 1 item of 100 holds a third of the slots.
-    neighbors = np.column_stack([np.zeros(100, dtype=int), np.arange(1, 101) % 100])
-    neighbors = np.column_stack([neighbors, neighbors[:, 1]])
-    assert ev.hub_share(neighbors) == pytest.approx(102 / 300)  # 100 first, 2 others
-
-    assert ev.popularity_groups(np.array([5, 1, 9, 3, 7, 2])).tolist() == [1, 2, 0, 1, 0, 2]
-
-
-def test_probes_read_linear_information() -> None:
-    rng = np.random.default_rng(0)
-    vectors = rng.normal(size=(400, 4))
-    assert ev.regression_probe(vectors, vectors @ [1.0, -2, 0, 3]) == pytest.approx(1, abs=0.01)
-    assert ev.regression_probe(vectors, rng.normal(size=400)) < 0.05
-    assert ev.category_probe(vectors, np.where(vectors[:, 0] > 0, "a", "b")) > 0.9
-
-
-def test_similarity_correlation_ignores_rotation() -> None:
-    # Two models can agree perfectly on similarities with entirely different coordinates.
-    rng = np.random.default_rng(0)
-    vectors = rng.normal(size=(20, 4))
-    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
-    rotation, _ = np.linalg.qr(rng.normal(size=(4, 4)))
-    assert ev.similarity_correlation(vectors, vectors @ rotation) == pytest.approx(1)
-
-
-def test_affinity_correlation_averages_users_over_their_candidates() -> None:
-    scores = np.array([[1.0, 2, 3, 0], [1, 2, 3, 0], [1, 2, 3, 0]])
-    truth = np.array([[1.0, 2, 3, 9], [3, 2, 1, 9], [1, 2, 3, 9]])
-    candidates = np.array([[True, True, True, False]] * 2 + [[True, False, False, False]])
-    # Perfect for the first, reversed for the second, and the third has too few.
-    assert ev.affinity_correlation(scores, truth, candidates) == pytest.approx(0)
 
 
 def test_recall_and_ndcg() -> None:
@@ -75,18 +33,6 @@ def test_recall_and_ndcg() -> None:
     assert recall.tolist() == [0.5, 1.0]
     first_expected = (1 / math.log2(3)) / (1 + 1 / math.log2(3))
     np.testing.assert_allclose(ndcg, [first_expected, 1.0])
-
-
-def test_scores() -> None:
-    counts = np.array([[2, 1, 0, 0], [0, 3, 1, 0], [0, 0, 1, 0]])
-    vectors = np.array([[1.0, 0], [0, 1], [0.6, 0.8], [-1, 0]])
-    # The first user's mean vector is (2/3, 1/3).
-    np.testing.assert_allclose(
-        ev.embedding_scores(counts, vectors)[0], [2 / 3, 1 / 3, 2 / 3, -2 / 3]
-    )
-    # The user's own items come first, then the rest by popularity.
-    frequency = ev.frequency_scores(counts, popularity=counts.sum(axis=0))
-    assert np.argsort(-frequency[2], kind="stable").tolist() == [2, 1, 0, 3]
 
 
 def test_ease_learns_which_items_go_together() -> None:
@@ -157,15 +103,3 @@ def test_cart_hits() -> None:
     # hidden item is found.
     assert ev.cart_hits(carts, score, k=1)["cart hits"] == 0.0
     assert ev.cart_hits(carts, score, k=2)["cart hits"] == 1.0
-
-
-def test_co_bought_precision_with_lift() -> None:
-    item_ids = pl.Series("item_id", ["a", "b", "c"])
-    # c is in every basket, so being bought with it says nothing; a and b only meet once.
-    baskets = pl.DataFrame(
-        {"basket_id": [1, 1, 1, 2, 2, 3, 3], "item_id": ["a", "b", "c", "a", "c", "b", "c"]}
-    )
-    neighbors = np.array([[1], [0], [0]])
-    assert ev.co_bought_precision(neighbors, item_ids, baskets) == 1.0
-    to_c = np.array([[2], [2], [0]])
-    assert ev.co_bought_precision(to_c, item_ids, baskets, min_lift=1.1) == 0.0

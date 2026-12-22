@@ -1,8 +1,7 @@
 """Compare models on Online Retail II, as an example of real data with baskets.
 
 Run with: uv run python studies/online_retail.py
-Add --detailed for more measures of embedding quality, and --fast to skip the slowest models.
-Add --bias-sweep to also score models that have a popularity bias with it scaled down.
+Flags: --detailed, --fast, --bias-sweep (see studies/README.md).
 Add --rollup to merge variants of a product (85123A, 85123B) into one item.
 
 Stock codes start with five digits for the product, and a letter suffix marks a variant,

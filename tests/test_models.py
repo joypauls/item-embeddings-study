@@ -9,6 +9,7 @@ from polars.testing import assert_frame_equal
 from item_embeddings.data import filter_rare_items
 from item_embeddings.embeddings import UserAndItemEmbeddings
 from item_embeddings.models import EmbeddingModel
+from item_embeddings.models.complement_two_tower import ComplementTwoTower
 from item_embeddings.models.ials import IALS
 from item_embeddings.models.item2vec import Item2Vec
 from item_embeddings.models.item2vec_enhanced import EnhancedItem2Vec
@@ -30,6 +31,7 @@ MODELS = [
     RecentTwoTower(embedding_dim=8, epochs=1),
     LightGCN(embedding_dim=8, epochs=1),
     PureSVD(embedding_dim=8),
+    ComplementTwoTower(embedding_dim=8, epochs=1),
     IALS(embedding_dim=8, iterations=2),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="baskets"),
     GensimItem2Vec(embedding_dim=8, epochs=1, sequences="histories", window=3),

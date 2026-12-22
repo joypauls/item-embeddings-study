@@ -18,7 +18,7 @@ No model wins everywhere. Which one is best depends on what you want the embeddi
 | Enhanced Item2Vec             | Cleaner similarity than plain Item2Vec, and a more spread-out space                                                                                     | Still behind the models built for recommendation                                                          |
 | Two-tower                     | Recommending items a user hasn't seen, especially popular ones. Scaling down its bias at scoring time trades popular-item accuracy for rare-item recall | Rare items at the default bias; popularity leaks into the vectors despite the separate bias               |
 | Feature two-tower             | Scoring brand-new items from category, subcategory and brand; also ahead of two-tower on Grocery, where brand drives choice                             | No better than two-tower on items with history in Video Games and Sports                                  |
-| Recent two-tower              | Matches SASRec on new items for a fraction of the cost, and keeps good item vectors                                                                     | Suggests things the user already has when the data has no repeats                                         |
+| Recent two-tower              | Best on all three Amazon datasets; matches SASRec for a fraction of the cost                                                                     | Suggests things the user already has when the data has no repeats                                         |
 | SASRec                        | Using what the user did most recently; best when order matters                                                                                          | Item-to-item similarity, training cost, and it needs a lot of training steps                              |
 | LightGCN                      | Nothing yet that two-tower doesn't do as well or better                                                                                                 | Its long-tail strength came from weak training and went away once it trained better; slow on large graphs |
 | PureSVD                       | Instant to fit; the best recall on mid-popularity and rare items on MovieLens                                                                           | Below popularity on recommendation; weaker neighbors than the learned models                              |
@@ -161,3 +161,17 @@ Our guesses at where each model fits best. Test them on your own data before rel
   need recommendations and not embeddings.
 - User frequency: anything with heavy repeat purchases, such as groceries or supplies. Check it
   before building anything.
+
+### 2026-12-20: features plus recency
+
+We combined the two best two-tower variations in
+[recent_feature_two_tower.py](src/item_embeddings/models/recent_feature_two_tower.py): items
+built from ID and features, as in the feature model, and users as a recency-weighted mean of
+their latest items, as in recent two-tower. One run on Grocery, one seed.
+
+They didn't stack. The combined model scored 0.043 on new items, against 0.046 for recent
+two-tower and 0.044 for the feature model, and it gained nothing on any popularity group. Our
+guess is that in Grocery the two capture the same thing: shoppers stick with the brands and
+formats they bought recently, and the recency-weighted user already points at them. For items
+with history, recent two-tower alone is the better choice here. The feature model is still
+the one for brand-new items.

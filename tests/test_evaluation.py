@@ -131,3 +131,6 @@ def test_co_bought_precision() -> None:
     # a and b were bought together; c only with an unknown item, d never.
     neighbors = np.array([[1], [2], [0], [0]])
     assert ev.co_bought_precision(neighbors, item_ids, baskets) == 0.5
+    # a and b were bought together but share a category, so they are not complements.
+    categories = np.array(["x", "x", "y", "y"])
+    assert ev.co_bought_precision(neighbors, item_ids, baskets, categories) == 0.0

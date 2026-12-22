@@ -33,7 +33,9 @@ Add `--fast` to skip the slowest models while iterating.
 
 Three studies download real data: [online_retail.py](studies/online_retail.py) (orders with
 baskets, many repeat purchases), [movielens.py](studies/movielens.py) (ratings), and
-[amazon.py](studies/amazon.py) (reviews, no repeats, two product categories).
+[amazon.py](studies/amazon.py) (reviews, no repeats, three product categories). A fourth,
+[instacart.py](studies/instacart.py) (consumer grocery baskets), needs a manual download from
+Kaggle; the file explains how.
 [studies/README.md](studies/README.md) lists every study and explains how to read the
 output, and `make summary` compares models across all the studies you have run.
 

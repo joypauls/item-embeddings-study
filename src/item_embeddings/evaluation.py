@@ -85,11 +85,18 @@ def category_precision(neighbors: np.ndarray, categories: np.ndarray) -> float:
     return float((categories[neighbors] == categories[:, None]).mean())
 
 
-def co_bought_precision(neighbors: np.ndarray, item_ids: pl.Series, baskets: pl.DataFrame) -> float:
+def co_bought_precision(
+    neighbors: np.ndarray,
+    item_ids: pl.Series,
+    baskets: pl.DataFrame,
+    categories: np.ndarray | None = None,
+) -> float:
     """Share of neighbors bought in the same basket as their item, in `baskets`.
 
     `baskets` has item_id and basket_id, typically the held-out ones. Only items bought
-    with at least one other known item count, since the rest cannot score.
+    with at least one other known item count, since the rest cannot score. With
+    `categories`, a neighbor only counts if it is also in a different category than the
+    item: bought together but not alike, which is what complements look like.
     """
     index = pl.DataFrame({"item_id": item_ids, "row": np.arange(len(item_ids))})
     known = baskets.join(index, on="item_id").unique(["basket_id", "row"])
@@ -105,6 +112,8 @@ def co_bought_precision(neighbors: np.ndarray, item_ids: pl.Series, baskets: pl.
     has_partner = np.diff(together.indptr) > 0
     rows = np.repeat(np.arange(len(item_ids)), neighbors.shape[1])
     hits = np.asarray(together[rows, neighbors.ravel()]).reshape(neighbors.shape) > 0
+    if categories is not None:
+        hits &= categories[neighbors] != categories[:, None]
     return float(hits[has_partner].mean())
 
 

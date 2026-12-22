@@ -22,7 +22,7 @@ show how much rare-item recall is available by de-emphasizing popularity, withou
 
 `run_study` trains every model on the same data and prints two tables. All scores are
 between 0 and 1 except correlations, which can be negative. Higher is better, apart from
-overlap and time. Values for every seed, and all model settings, are saved to `outputs/`.
+overlap and time. Values for every seed, and all model settings, are saved to `output/`.
 
 ## Held-out retrieval
 

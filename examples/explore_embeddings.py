@@ -15,7 +15,7 @@ from item_embeddings.models.item2vec_gensim import GensimItem2Vec
 from item_embeddings.synthetic import SyntheticConfig, generate
 
 SEED = 42
-OUTPUT = Path("outputs/embeddings_pca.png")
+OUTPUT = Path("output/embeddings_pca.png")
 # More than three colors are hard to tell apart in a scatter plot, so the rest are gray.
 HIGHLIGHTED = {0: ("#257de0", "o"), 1: ("#f47230", "s"), 2: ("#00b894", "^")}
 INK, MUTED_INK, OTHER = "#191919", "#666666", "#d4d4d4"

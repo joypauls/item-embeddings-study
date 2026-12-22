@@ -3,11 +3,11 @@
 Run with: uv run python studies/summary.py [metric]
 For example: uv run python studies/summary.py "category precision"
 
-Reads the results each study saved to `outputs/`, averages over seeds, and prints one table
+Reads the results each study saved to `output/`, averages over seeds, and prints one table
 with models as rows and studies as columns. Nothing is trained. The default metric is
 "recall new"; run with "list" to see the metrics available. A "-" means the model was not
 in that study, or the metric does not apply to its data. Delete a study's file from
-`outputs/` to leave it out.
+`output/` to leave it out.
 """
 
 import json
@@ -16,19 +16,19 @@ from pathlib import Path
 
 import polars as pl
 
-OUTPUTS = Path("outputs")
+OUTPUT = Path("output")
 
 
 def load() -> pl.DataFrame:
     """All results, one row per study, model, seed and metric."""
     frames = []
-    for path in sorted(OUTPUTS.glob("*.json")):
+    for path in sorted(OUTPUT.glob("*.json")):
         report = json.loads(path.read_text())
         if "results" in report:
             frame = pl.DataFrame(report["results"], schema_overrides={"seed": pl.Int64})
             frames.append(frame.with_columns(study=pl.lit(report["study"])))
     if not frames:
-        raise SystemExit(f"no results in {OUTPUTS}/: run a study first")
+        raise SystemExit(f"no results in {OUTPUT}/: run a study first")
     return pl.concat(frames, how="diagonal")
 
 

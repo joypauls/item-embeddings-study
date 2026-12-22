@@ -3,7 +3,7 @@
 Notes on what we've learned from running the models in this repo. Everything here comes from
 single, untuned runs, so read it as a set of hunches to check on your own data, not as
 benchmark results. See the [README](README.md) for how to run things. The exact scores of the
-latest runs are in `outputs/`, and `make summary` puts them side by side.
+latest runs are in `output/`, and `make summary` puts them side by side.
 
 New entries go at the bottom of the log. When a finding changes, update the sections above it
 too.
@@ -55,11 +55,13 @@ datasets. On sparse synthetic data iALS beat everything. SASRec, PureSVD and Lig
 weakest neighbors. A good recommender doesn't automatically give good neighbors, so check them
 directly.
 
-**Complementary items** ("goes with", bought together). On Online Retail, basket training leads
-on co-bought precision, but only slightly. Those customers repeat the same kinds of orders, so
-history and basket context end up nearly the same. Variants of a product behaved as
-complements there, because shops buy several colors at once. For consumers they're usually
-substitutes. We haven't tested consumer baskets yet.
+**Complementary items** ("goes with", bought together). Nearest neighbors don't find
+complements well, whatever the model. On Instacart's consumer baskets, training on baskets
+instead of histories makes two-tower's neighbors more often bought together, but nearly all
+the gain is items from the same aisle. Neighbors that were bought together *and* come from a
+different aisle (pasta and sauce) stay at about 9% for every model. Cosine similarity
+rewards items that are alike, and complements aren't. On Online Retail, variants of a product
+acted as complements, because shops buy several colors at once.
 
 **Personalized recommendation** (what this user wants next). Two-tower, recent two-tower and
 EASE are consistently at the top. Where order matters, as on MovieLens, SASRec adds a little
@@ -130,6 +132,13 @@ are a handful of events long, and there are no repeats. The category is the kind
 with about 200 of them, and subcategory and brand are available as item features. It's the
 hardest dataset so far: every score is low, and the catalog is too large for EASE.
 
+**Instacart** ([instacart.py](studies/instacart.py), downloaded by hand from Kaggle) has real
+consumer grocery baskets. The study samples 20,000 of about 200,000 users, which leaves about
+13,500 products after the 20-event minimum. The category is the aisle, about 134 of them.
+Carts are about ten items, often several from one aisle, and re-buying dominates: user
+frequency is twice as good overall as any model. Orders have no dates, so the study rebuilds
+a timeline from days between orders.
+
 **Amazon Grocery** ([amazon.py](studies/amazon.py), `grocery`) is about the same size as
 Sports: about 400,000 users and 25,000 items after the 20-event minimum, with about 200
 aisle categories. It's consumables, and buyers are loyal to brands. The nearest neighbors are
@@ -175,3 +184,27 @@ guess is that in Grocery the two capture the same thing: shoppers stick with the
 formats they bought recently, and the recency-weighted user already points at them. For items
 with history, recent two-tower alone is the better choice here. The feature model is still
 the one for brand-new items.
+
+### 2026-12-21: complements on Instacart
+
+One run with `--detailed`, one seed, fast models only. We added complement precision: the
+share of an item's neighbors bought in the same held-out basket *and* from a different aisle.
+Same-aisle precision reads as substitutes.
+
+Training two-tower on baskets instead of histories raised co-bought neighbors by about 15%
+(0.154 to 0.176), but the gain was all same-aisle: same-aisle precision went from 0.17 to 0.25,
+and complement precision stayed at 0.090. Grocery carts hold several items from one aisle, so
+"bought together" here mostly means "alike." Complement precision was 0.085 to 0.097 for every
+learned model, with enhanced Item2Vec on baskets slightly ahead. Nearest neighbors by cosine
+find similar items, and complements aren't similar, so this looks like a limit of the method
+rather than of any model.
+
+For recommendation, baskets vs. histories made no difference to two-tower (0.069 vs 0.070 on
+new items), and recency didn't help (recent two-tower 0.064): grocery shopping is routine.
+User frequency was best overall by far (0.32). iALS didn't collapse on this data and had the
+best recall on mid-popularity and rare items.
+
+Next idea for complements: Item2Vec trains two vectors per item, one as a target and one as
+context, and we only export the first. In word embeddings, comparing a word's target vector
+with others' context vectors finds words that occur together rather than words that are
+alike. Scoring complements that way may work much better.

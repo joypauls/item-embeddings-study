@@ -26,7 +26,7 @@ uv run python studies/item2vec_baseline.py
 This trains the models on synthetic data and prints a comparison. Add `--detailed` to any
 study (or `ARGS=--detailed` to a `make` target) for more measures of embedding quality.
 
-Studies cache each model's trained embeddings in `outputs/cache/`, so rerunning a study only
+Studies cache each model's trained embeddings in `output/cache/`, so rerunning a study only
 retrains models whose settings, training data, or source file changed. That makes it quick
 to work on one model and compare it with the rest. Delete the folder to retrain everything.
 Add `--fast` to skip the slowest models while iterating.
@@ -92,7 +92,7 @@ print(embeddings["item_id"][np.argsort(-scores)[:10]].to_list())
 embeddings.write_parquet("item_embeddings.parquet")  # For a vector store, features, ...
 ```
 
-`run_study` prints the comparison tables and saves them to `outputs/`.
+`run_study` prints the comparison tables and saves them to `output/`.
 [studies/README.md](studies/README.md) explains how to read them.
 
 - IDs can be integers or strings.
@@ -167,7 +167,7 @@ nearest_neighbors(embeddings, item_id="A-1042", k=10)
 - `examples/`: summary statistics of the synthetic data, and a PCA plot of embeddings
 - `tests/`
 
-Git ignores `data/` and `outputs/` at the repository root, along with common data and
+Git ignores `data/` and `output/` at the repository root, along with common data and
 model file formats.
 
 ## Development

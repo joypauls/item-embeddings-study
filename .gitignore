@@ -1,5 +1,4 @@
 .DS_Store
-outputs
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -232,7 +231,7 @@ __marimo__/
 !/data/.gitkeep
 /models/
 /checkpoints/
-/outputs/
+/output/
 /runs/
 *.parquet
 *.arrow

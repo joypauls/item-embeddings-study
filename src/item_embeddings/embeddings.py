@@ -30,12 +30,22 @@ class UserAndItemEmbeddings:
 
 
 def embedding_frame(
-    item_ids: Sequence, vectors: np.ndarray, bias: np.ndarray | None = None
+    item_ids: Sequence,
+    vectors: np.ndarray,
+    bias: np.ndarray | None = None,
+    context: np.ndarray | None = None,
 ) -> pl.DataFrame:
-    """Build an embeddings frame. Row i of `vectors` belongs to `item_ids[i]`."""
+    """Build an embeddings frame. Row i of `vectors` belongs to `item_ids[i]`.
+
+    `context` is optional: a second vector per item from models that learn one for items
+    as context, such as skip-gram. Comparing an item's vector with others' context vectors
+    finds items that occur with it, rather than items like it.
+    """
     columns = {"item_id": item_ids, "embedding": vectors.astype(np.float32)}
     if bias is not None:
         columns["bias"] = bias.astype(np.float32)
+    if context is not None:
+        columns["context"] = context.astype(np.float32)
     return pl.DataFrame(columns).sort("item_id")
 
 

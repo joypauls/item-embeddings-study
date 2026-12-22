@@ -80,6 +80,14 @@ def top_neighbors(item_vectors: np.ndarray, k: int) -> np.ndarray:
     return np.argsort(-similarity, axis=1, kind="stable")[:, :k]
 
 
+def context_neighbors(item_vectors: np.ndarray, context_vectors: np.ndarray, k: int) -> np.ndarray:
+    """Like `top_neighbors`, but ranks other items by their context vector's similarity to
+    each item's vector. Both must have unit length."""
+    similarity = item_vectors @ context_vectors.T
+    np.fill_diagonal(similarity, -np.inf)
+    return np.argsort(-similarity, axis=1, kind="stable")[:, :k]
+
+
 def category_precision(neighbors: np.ndarray, categories: np.ndarray) -> float:
     """Share of neighbors in the same category as their item."""
     return float((categories[neighbors] == categories[:, None]).mean())

@@ -53,7 +53,7 @@ def test_model_follows_interface(model: EmbeddingModel, events: pl.DataFrame) ->
         embeddings = embeddings.items
     assert embeddings.schema["item_id"] == pl.String
     assert embeddings.schema["embedding"] == pl.Array(pl.Float32, 8)
-    assert set(embeddings.columns) <= {"item_id", "embedding", "bias"}
+    assert set(embeddings.columns) <= {"item_id", "embedding", "bias", "context"}
     assert embeddings["item_id"].to_list() == sorted(set(events["item_id"]))
 
     again, reseeded = model.fit(events), replace(model, seed=model.seed + 1).fit(events)

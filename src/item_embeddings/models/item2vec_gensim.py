@@ -49,4 +49,7 @@ class GensimItem2Vec:
             seed=self.seed,
             workers=1,  # Multithreaded training is not reproducible.
         )
-        return embedding_frame(model.wv.index_to_key, model.wv.vectors)
+        # syn1neg holds each item's vector as context, in the same order as wv.
+        return embedding_frame(
+            model.wv.index_to_key, model.wv.vectors, context=model.syn1neg.copy()
+        )

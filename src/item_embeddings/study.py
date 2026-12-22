@@ -99,6 +99,7 @@ def run_study(
     reference_neighbors: dict[int, np.ndarray] = {}
     reused: list[str] = []
     variants: list[str] = []
+    context_variants: list[str] = []
     for model_name, model in models.items():
         for seed in seeds:
             embeddings, users, seconds, cached = _fit(
@@ -149,6 +150,28 @@ def run_study(
                         neighbors, data.item_ids, held_out, categories
                     )
                     record(model_name, seed, {"complement precision": complements})
+            if "context" in embeddings.columns:
+                # Neighbors by item vector against context vector: items that occur with
+                # this one, rather than items like it.
+                variant = f"{model_name}, item-context"
+                if variant not in context_variants:
+                    context_variants.append(variant)
+                context = embeddings["context"].to_numpy()
+                context = context / np.linalg.norm(context, axis=1, keepdims=True)
+                crossed = ev.context_neighbors(vectors, context, k)
+                metrics = {}
+                if dataset.items is not None:
+                    categories = _lookup(dataset.items, data.item_ids, "category")
+                    metrics["category precision"] = ev.category_precision(crossed, categories)
+                if "basket_id" in held_out.columns:
+                    metrics["co-bought precision"] = ev.co_bought_precision(
+                        crossed, data.item_ids, held_out
+                    )
+                    if dataset.items is not None:
+                        metrics["complement precision"] = ev.co_bought_precision(
+                            crossed, data.item_ids, held_out, categories
+                        )
+                record(variant, seed, metrics)
             if seed in reference_neighbors:
                 overlap = ev.neighbor_overlap(reference_neighbors[seed], neighbors)
                 record(model_name, seed, {"neighbor overlap": overlap})
@@ -205,7 +228,9 @@ def run_study(
             notes.append(f"Always guessing the most common category gives {most_common:.3f}.")
     if any(getattr(m, "uses_item_features", False) for m in models.values()):
         notes.append("Models that use item features see the category: ignore their category prec.")
-    _print_report(name, facts, results, list(models), [*variants, *baselines], k, notes)
+    _print_report(
+        name, facts, results, [*models, *context_variants], [*variants, *baselines], k, notes
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{name.lower().replace(' ', '_')}.json"
@@ -373,6 +398,8 @@ def _print_report(
     def table(title: str, columns: Mapping[str, str], names: list[str]) -> None:
         """Print a table. `columns` maps metric names to headers. Empty ones are left out."""
         columns = {m: h for m, h in columns.items() if any((row, m) in means for row in names)}
+        # Rows with no values here, such as baselines in the quality table, are left out.
+        names = [row for row in names if any((row, m) in means for m in columns)]
         if not columns:
             return
         widths = {metric: max(len(header), 7) + 2 for metric, header in columns.items()}
